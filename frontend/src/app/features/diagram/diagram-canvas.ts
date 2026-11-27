@@ -43,6 +43,7 @@ import {
   type RelationshipEdgeSpec,
   type RelationshipVisibility,
 } from './relationship-edges';
+import { nodeDataSignature } from './node-data';
 import { ServiceNode } from './service-node';
 import { TableNode } from './table-node';
 
@@ -1105,28 +1106,7 @@ export class DiagramCanvas implements OnDestroy {
     });
     // Non-structural column metadata changes (flags, defaults, comments, type
     // args, order) only need fresh TableNode inputs, not a cell rebuild.
-    const nodeData = JSON.stringify({
-      tables: document.tables.map((table) => ({
-        id: table.id,
-        description: table.description,
-        height: table.height,
-        fillColor: table.fillColor,
-        columns: table.columns.map((column) => ({
-          id: column.id,
-          dataType: column.dataType,
-          typeArgs: column.typeArgs,
-          ordinal: column.ordinal,
-          primaryKey: column.primaryKey,
-          nullable: column.nullable,
-          unique: column.unique,
-          identity: column.identity,
-          defaultValue: column.defaultValue,
-          comment: column.comment,
-        })),
-      })),
-      tableMeta,
-      columnMeta: document.canvas.columnMeta ?? {},
-    });
+    const nodeData = nodeDataSignature(document);
     const positions = JSON.stringify({
       tables: document.tables.map((table) => [table.id, table.x, table.y]),
       services: services.map((service) => [
