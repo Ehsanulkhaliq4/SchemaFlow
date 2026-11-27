@@ -1,0 +1,41 @@
+.auth-shell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px;
+  background: linear-gradient(145deg, #eef2fb 0%, #dbe4f6 100%);
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 12px 8px;
+}
+
+.full-width {
+  width: 100%;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+}
+
+mat-card-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 8px;
+}
+
+.auth-error {
+  padding: 10px 12px;
+  border-radius: 6px;
+  color: #b00020;
+  background: #fde8ec;
+  font-size: 13px;
+}

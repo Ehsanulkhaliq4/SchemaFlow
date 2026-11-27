@@ -1,0 +1,25 @@
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# Environment / secrets
+.env
+*.pem
+*.p12
+*.jks
+*.key
+
+# Java / Maven
+backend/target/
+backend/.mvn/timing.properties
+
+# Node / Angular
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+frontend/coverage/
+
+# Logs
+*.log

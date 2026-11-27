@@ -1,0 +1,211 @@
+<div class="workspace app-fill">
+  <mat-toolbar class="top-toolbar" color="primary">
+    <button mat-icon-button (click)="ui.toggleLeftSidebar()"
+            [color]="ui.leftSidebarOpen() ? 'primary' : 'default'"
+            matTooltip="Toggle explorer sidebar">
+      <mat-icon>menu</mat-icon>
+    </button>
+    <mat-icon class="brand-icon">schema</mat-icon>
+    <span class="brand">ER Studio</span>
+    <span class="spacer"></span>
+
+    <button mat-button (click)="newDiagram()" matTooltip="Create a diagram in the active project">
+      <mat-icon>add</mat-icon>New Diagram
+    </button>
+    <button mat-button (click)="save()" [disabled]="!diagram.dirty()" matTooltip="Save diagram (revision-safe)">
+      <mat-icon>save</mat-icon>Save
+    </button>
+    <button mat-button matTooltip="Planned for Phase 7" disabled><mat-icon>publish</mat-icon>Import Database</button>
+    <button mat-button matTooltip="Planned for Phase 5" disabled><mat-icon>data_object</mat-icon>Generate Schema</button>
+    <button mat-button matTooltip="Planned for Phase 8" disabled><mat-icon>sync</mat-icon>Synchronize</button>
+    <button mat-button matTooltip="Planned for Phase 10" disabled><mat-icon>file_download</mat-icon>Export</button>
+    <mat-divider vertical />
+    <button mat-icon-button (click)="undo()" [disabled]="!diagram.canUndo()" matTooltip="Undo (Ctrl+Z)">
+      <mat-icon>undo</mat-icon>
+    </button>
+    <button mat-icon-button (click)="redo()" [disabled]="!diagram.canRedo()" matTooltip="Redo (Ctrl+Shift+Z)">
+      <mat-icon>redo</mat-icon>
+    </button>
+    <mat-divider vertical />
+    <button mat-icon-button (click)="ui.toggleRightSidebar()"
+            [color]="ui.rightSidebarOpen() ? 'primary' : 'default'"
+            matTooltip="Toggle properties panel">
+      <mat-icon>tune</mat-icon>
+    </button>
+    <button mat-icon-button (click)="toggleFocusCanvas()"
+            [color]="canvasFocused ? 'accent' : 'default'"
+            [matTooltip]="canvasFocused ? 'Restore panels' : 'Maximize canvas'">
+      <mat-icon>{{ canvasFocused ? 'restore' : 'crop_free' }}</mat-icon>
+    </button>
+    <button mat-button [matMenuTriggerFor]="viewMenu" matTooltip="Canvas layout options">
+      <mat-icon>view_quilt</mat-icon> View
+    </button>
+    <mat-menu #viewMenu="matMenu">
+      <div class="menu-section" (click)="$event.stopPropagation()">
+        <div class="menu-row">
+          <span>Explorer</span>
+          <button mat-icon-button (click)="adjustLeftWidth(-20)" matTooltip="Narrow explorer"><mat-icon>remove</mat-icon></button>
+          <b>{{ ui.leftSidebarWidth() }}px</b>
+          <button mat-icon-button (click)="adjustLeftWidth(20)" matTooltip="Widen explorer"><mat-icon>add</mat-icon></button>
+        </div>
+        <div class="menu-row">
+          <span>Properties</span>
+          <button mat-icon-button (click)="adjustRightWidth(-20)" matTooltip="Narrow properties"><mat-icon>remove</mat-icon></button>
+          <b>{{ ui.rightSidebarWidth() }}px</b>
+          <button mat-icon-button (click)="adjustRightWidth(20)" matTooltip="Widen properties"><mat-icon>add</mat-icon></button>
+        </div>
+      </div>
+      <mat-divider />
+      <button mat-menu-item (click)="toggleFocusCanvas()">
+        <mat-icon>{{ canvasFocused ? 'restore' : 'crop_free' }}</mat-icon>
+        {{ canvasFocused ? 'Restore panels' : 'Maximize canvas' }}
+      </button>
+      <button mat-menu-item (click)="ui.restorePanels()">
+        <mat-icon>dashboard</mat-icon> Show both panels
+      </button>
+    </mat-menu>
+    <mat-divider vertical />
+    <span class="user-email">{{ auth.user()?.email ?? 'Loading…' }}</span>
+    <button mat-icon-button matTooltip="Sign out" (click)="logout()"><mat-icon>logout</mat-icon></button>
+  </mat-toolbar>
+
+  <div class="workspace-body">
+    @if (ui.leftSidebarOpen()) {
+      <aside class="sidebar left-sidebar" [style.width.px]="ui.leftSidebarWidth()">
+        <div class="sidebar-header">
+          <h3>Explorer</h3>
+          <button mat-icon-button (click)="newProject()" matTooltip="New project">
+            <mat-icon>create_new_folder</mat-icon>
+          </button>
+          <button mat-icon-button (click)="newDiagram()" matTooltip="New diagram">
+            <mat-icon>add</mat-icon>
+          </button>
+        </div>
+
+        @if (projects.loading()) {
+          <div class="empty-hint">Loading projects…</div>
+        } @else if (projects.projects().length === 0) {
+          <div class="empty-hint">No projects yet. Create one to start designing.</div>
+        }
+
+        @for (project of projects.projects(); track project.id) {
+          <div class="project-group" [class.active]="projects.activeProjectId() === project.id">
+            <div class="project-row">
+              <button mat-button class="project-name"
+                      (click)="projects.selectProject(project.id)"
+                      [matTooltip]="project.description ?? project.name">
+                <mat-icon>folder</mat-icon>{{ project.name }}
+              </button>
+              <button mat-icon-button class="row-action" (click)="renameProject(project)" matTooltip="Rename project">
+                <mat-icon>edit</mat-icon>
+              </button>
+              <button mat-icon-button class="row-action" (click)="deleteProject(project)" matTooltip="Delete project">
+                <mat-icon>delete_outline</mat-icon>
+              </button>
+            </div>
+            @for (summary of projects.diagrams(); track summary.id) {
+              @if (summary.projectId === project.id) {
+                <div class="diagram-row" [class.active]="projects.activeDiagramId() === summary.id">
+                  <button mat-button class="diagram-name" (click)="openDiagram(summary)">
+                    <mat-icon>schema</mat-icon>{{ summary.name }}
+                    <small>r{{ summary.revision }}</small>
+                  </button>
+                  <button mat-icon-button class="row-action" (click)="deleteDiagram(summary)" matTooltip="Delete diagram">
+                    <mat-icon>delete_outline</mat-icon>
+                  </button>
+                </div>
+              }
+            }
+          </div>
+        }
+
+        <mat-divider />
+        <h3>Relationship visibility</h3>
+        <div class="visibility-options">
+          <button mat-button [class.active]="ui.relationshipVisibility() === 'DATABASE_ONLY'"
+                  (click)="ui.setRelationshipVisibility('DATABASE_ONLY')">
+            Database only
+          </button>
+          <button mat-button [class.active]="ui.relationshipVisibility() === 'APPLICATION_ONLY'"
+                  (click)="ui.setRelationshipVisibility('APPLICATION_ONLY')">
+            Application only
+          </button>
+          <button mat-button [class.active]="ui.relationshipVisibility() === 'ALL'"
+                  (click)="ui.setRelationshipVisibility('ALL')">
+            All
+          </button>
+        </div>
+      </aside>
+      <div class="resize-handle" (mousedown)="startResize($event, 'left')"
+           matTooltip="Drag to resize explorer"></div>
+    }
+
+    <main class="canvas-area">
+      @if (diagram.hasDocument()) {
+        <app-diagram-canvas />
+        @if (diagram.dirty()) {
+          <span class="dirty-badge">Unsaved changes</span>
+        }
+      } @else {
+        <div class="canvas-grid">
+          <div class="canvas-hint">
+            <mat-icon>dashboard_customize</mat-icon>
+            <h2>Interactive ER canvas</h2>
+            <p>Create or open a diagram in the explorer to start designing tables and relationships.</p>
+            <p class="legend">
+              <span><i class="line-solid"></i> Database relationship (FK constraint)</span>
+              <span><i class="line-dashed"></i> Application-level join (no FK)</span>
+            </p>
+          </div>
+        </div>
+      }
+      @if (diagram.error() || projects.error()) {
+        <div class="canvas-error">{{ diagram.error() ?? projects.error() }}</div>
+      }
+    </main>
+
+    @if (ui.rightSidebarOpen()) {
+      <div class="resize-handle" (mousedown)="startResize($event, 'right')"
+           matTooltip="Drag to resize properties"></div>
+      <aside class="sidebar right-sidebar" [style.width.px]="ui.rightSidebarWidth()">
+        <div class="sidebar-header">
+          <h3>Properties</h3>
+          <button mat-icon-button (click)="ui.toggleRightSidebar()" matTooltip="Hide panel">
+            <mat-icon>chevron_right</mat-icon>
+          </button>
+        </div>
+        <app-properties-panel />
+      </aside>
+    }
+  </div>
+
+  <section class="bottom-panel" [class.collapsed]="!ui.bottomPanelOpen()">
+    <div class="bottom-tabs">
+      <button mat-button (click)="ui.selectBottomPanelTab('sql')"
+              [class.active]="ui.bottomPanelTab() === 'sql'">SQL Editor</button>
+      <button mat-button (click)="ui.selectBottomPanelTab('schema')"
+              [class.active]="ui.bottomPanelTab() === 'schema'">Generated Schema</button>
+      <button mat-button (click)="ui.selectBottomPanelTab('logs')"
+              [class.active]="ui.bottomPanelTab() === 'logs'">Execution Logs</button>
+      <button mat-button (click)="ui.selectBottomPanelTab('sync')"
+              [class.active]="ui.bottomPanelTab() === 'sync'">Synchronization</button>
+      <span class="spacer"></span>
+      <app-health-panel />
+      <button mat-icon-button (click)="ui.toggleBottomPanel()" matTooltip="Toggle panel">
+        <mat-icon>{{ ui.bottomPanelOpen() ? 'expand_more' : 'expand_less' }}</mat-icon>
+      </button>
+    </div>
+    @if (ui.bottomPanelOpen()) {
+      <div class="bottom-content">
+        <code>
+          @switch (ui.bottomPanelTab()) {
+            @case ('sql') { -- SQL editor (Monaco) arrives in Phase 9 }
+            @case ('schema') { -- Generated PostgreSQL DDL arrives in Phase 5 }
+            @case ('logs') { -- Execution logs arrive in Phase 9 }
+            @case ('sync') { -- Schema diff preview arrives in Phase 8 }
+          }
+        </code>
+      </div>
+    }
+  </section>
+</div>

@@ -1,0 +1,19 @@
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: Roboto, 'Helvetica Neue', sans-serif;
+  background: #f4f6fa;
+  color: #1c2434;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.app-fill {
+  height: 100vh;
+}

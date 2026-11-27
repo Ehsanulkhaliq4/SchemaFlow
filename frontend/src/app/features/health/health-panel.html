@@ -1,0 +1,15 @@
+<div class="health-panel">
+  @if (store.loading()) {
+    <mat-spinner diameter="20" />
+    <span>Checking API and database…</span>
+  } @else if (store.error()) {
+    <span class="badge badge-down">API UNREACHABLE</span>
+    <span class="health-error">{{ store.error() }}</span>
+  } @else if (store.health(); as health) {
+    <span class="badge" [class.badge-down]="health.status !== 'UP'">{{ health.status }}</span>
+    <span>Database: <strong>{{ health.database }}</strong></span>
+    <span>Service: {{ health.application }} v{{ health.version }}</span>
+    <span class="checked-at">Checked {{ health.checkedAt | date: 'HH:mm:ss' }}</span>
+  }
+  <button mat-button type="button" (click)="store.refresh()">Refresh</button>
+</div>
