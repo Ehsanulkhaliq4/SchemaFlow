@@ -3,7 +3,7 @@ import { of, throwError } from 'rxjs';
 import { ApiError } from '../core/api/api-error';
 import type { DiagramDocumentDto } from '../core/api/api.models';
 import { DiagramService } from '../features/diagram/diagram.service';
-import { emptyDocument } from '../features/diagram/diagram.commands';
+import { emptyDocument, newColumn, newRelationship } from '../features/diagram/diagram.commands';
 import { DiagramStore } from './diagram.store';
 
 function sampleDocument(): DiagramDocumentDto {
@@ -107,5 +107,62 @@ describe('DiagramStore command bus', () => {
     expect(store.error()).toContain('changed by another user');
     expect(store.document()?.tables).toHaveLength(2);
     expect(store.dirty()).toBe(true);
+  });
+
+  it('repairs duplicate and orphaned relationships when a document is loaded', () => {
+    const base = sampleDocument();
+    const targetColumn = { ...newColumn(0, true), id: 'c2', name: 'id' };
+    const target = {
+      ...base.tables[0],
+      id: 't2',
+      name: 'orders',
+      x: 400,
+      columns: [targetColumn],
+    };
+    const valid = newRelationship('t1', 'c1', 't2', 'c2');
+    const duplicate = { ...valid, id: 'duplicate-id' };
+    const orphan = newRelationship('t1', 'c1', 'missing-table', 'c2');
+
+    store.setDocument({
+      ...base,
+      tables: [...base.tables, target],
+      relationships: [valid, valid, duplicate, orphan],
+    });
+
+    expect(store.document()?.relationships.map((relationship) => relationship.id)).toEqual([
+      valid.id,
+    ]);
+    expect(store.document()).not.toBeNull();
+  });
+
+  it('does not select a phantom relationship when a duplicate drag is rejected', () => {
+    const base = sampleDocument();
+    const target = {
+      ...base.tables[0],
+      id: 't2',
+      name: 'orders',
+      x: 400,
+      columns: [{ ...newColumn(0, true), id: 'c2', name: 'id' }],
+    };
+    const existing = newRelationship('t1', 'c1', 't2', 'c2');
+    store.setDocument({ ...base, tables: [...base.tables, target], relationships: [existing] });
+    store.select(null);
+
+    store.addRelationship(newRelationship('t1', 'c1', 't2', 'c2'));
+
+    expect(store.document()?.relationships).toHaveLength(1);
+    expect(store.selection()).toBeNull();
+    expect(store.canUndo()).toBe(false);
+  });
+
+  it('does not create undo entries for a no-op table move', () => {
+    store.moveTable('t1', 0, 0);
+    expect(store.canUndo()).toBe(false);
+    expect(store.dirty()).toBe(false);
+
+    store.moveTable('t1', 80, 40);
+    expect(store.canUndo()).toBe(true);
+    expect(store.document()?.tables[0].x).toBe(80);
+    expect(store.document()?.tables[0].y).toBe(40);
   });
 });

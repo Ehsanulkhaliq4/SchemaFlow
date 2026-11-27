@@ -115,6 +115,13 @@ export interface DslPosition {
   column: number;
 }
 
+export interface CanvasAnnotation {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+}
+
 export interface DslDiagnostic {
   severity: 'error' | 'warning';
   code: string;
@@ -174,6 +181,7 @@ export interface CanvasStateDto {
   dslText?: string;
   dslSignature?: string;
   services?: ServiceMeta[];
+  annotations?: CanvasAnnotation[];
   sourceMap?: DslSourceMap;
   diagnostics?: DslDiagnostic[];
   tableMeta?: Record<string, TableVisualMeta>;
@@ -199,6 +207,8 @@ export interface ColumnDto {
 export interface TableDto {
   id: string;
   name: string;
+  /** Canvas-only membership hint; service groups remain authoritative in canvas.services. */
+  serviceId?: string | null;
   description: string | null;
   x: number;
   y: number;
@@ -247,4 +257,61 @@ export interface UpdateDiagramRequest {
   canvas: CanvasStateDto;
   tables: TableDto[];
   relationships: RelationshipDto[];
+}
+
+// Export workspace — validation, workbook mapping and PostgreSQL DDL previews.
+
+export interface ExportIssue {
+  severity: 'ERROR' | 'WARNING';
+  code: string;
+  message: string;
+}
+
+export interface ExportRequest {
+  document: DiagramDocumentDto;
+  serviceIds: string[];
+  tableIds: string[];
+  sheetMappings: Record<string, string>;
+  serviceId: string | null;
+}
+
+export interface ExportValidationResponse {
+  valid: boolean;
+  errors: ExportIssue[];
+  warnings: ExportIssue[];
+  tableCount: number;
+  columnCount: number;
+  databaseRelationshipCount: number;
+  applicationRelationshipCount: number;
+  services: string[];
+}
+
+export interface ExcelSheetDto {
+  name: string;
+  headers: string[];
+  entities: string[];
+  generated: boolean;
+  columnCount: number;
+}
+
+export interface ExcelPreviewResponse {
+  templateName: string;
+  sheets: ExcelSheetDto[];
+  issues: ExportIssue[];
+  mappedTables: number;
+  mappedColumns: number;
+}
+
+export interface SqlFileDto {
+  serviceId: string;
+  serviceName: string;
+  fileName: string;
+  sql: string;
+  tableCount: number;
+  foreignKeyCount: number;
+}
+
+export interface SqlPreviewResponse {
+  files: SqlFileDto[];
+  issues: ExportIssue[];
 }

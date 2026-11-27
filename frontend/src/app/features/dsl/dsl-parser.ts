@@ -31,6 +31,7 @@ const SERVICE_COLORS = [
 interface ServiceDraft extends ServiceMeta {}
 
 interface TableDraft extends TableDto {
+  serviceId: string | null;
   serviceName: string | null;
   line: number;
 }
@@ -226,7 +227,10 @@ export function normalizeDslType(dataType: string): string {
   if (/^(bool|boolean)\b/.test(type)) {
     return 'boolean';
   }
-  if (/^(string|varchar|character varying|text|char|uuid)\b/.test(type)) {
+  if (/^uuid\b/.test(type)) {
+    return 'uuid';
+  }
+  if (/^(string|varchar|character varying|text|char)\b/.test(type)) {
     return 'string';
   }
   if (/^(timestamp|timestamptz|date|datetime)/.test(type)) {
@@ -241,7 +245,7 @@ export function normalizeDslType(dataType: string): string {
 function typesCompatible(left: string, right: string): boolean {
   const a = normalizeDslType(left);
   const b = normalizeDslType(right);
-  return a === b || (a === 'numeric' && b === 'string') || (a === 'string' && b === 'numeric');
+  return a === b;
 }
 
 function parseTypeArgs(type: string): Record<string, unknown> {
@@ -332,7 +336,8 @@ function parseRelationshipLine(
   lineComment: string | null,
 ): PendingRelationship | null {
   const trimmed = code.trim();
-  const endpoint = '(?:"[^"]+"|\'[^\']+\'|[A-Za-z_][\\w.-]*)';
+  const quoted = '(?:"[^"]+"|\'[^\']+\')';
+  const endpoint = `(?:${quoted}\\.[A-Za-z_][\\w]*|${quoted}|[A-Za-z_][\\w.-]*)`;
   const match = new RegExp(
     `^(${endpoint})\\s*(<|-)\\s*(${endpoint})\\s*(\\[[^\\]]*\\])?\\s*$`,
   ).exec(trimmed);
@@ -495,8 +500,17 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
   const baseServices = base?.canvas.services ?? [];
   const baseTables = base?.tables ?? [];
   const baseServiceByName = new Map(baseServices.map((service) => [slug(service.name), service]));
-  const baseTableByKey = new Map(
-    baseTables.map((table) => [`${table.serviceId ?? ''}|${slug(table.name)}`, table]),
+  const baseTableByKey = new Map<string, TableDto>(
+    baseTables.map((table) => {
+      const metaServiceId = base?.canvas.tableMeta?.[table.id]?.serviceId ?? null;
+      const owningService = base?.canvas.services?.find((service) =>
+        service.tableIds.includes(table.id),
+      );
+      return [
+        `${table.serviceId ?? metaServiceId ?? owningService?.id ?? ''}|${slug(table.name)}`,
+        table,
+      ] as const;
+    }),
   );
 
   const addDiagnostic = (diagnostic: DslDiagnostic): void => {
@@ -565,6 +579,8 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
       const table: TableDraft = {
         id: tableId,
         name: tableHeader.name,
+        serviceId: service?.id ?? null,
+        serviceName: service?.name ?? null,
         description: tableHeader.metadata['description'] ?? comment ?? null,
         x: previousTable?.x ?? 0,
         y: previousTable?.y ?? 0,
@@ -572,7 +588,6 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
         height: previousTable?.height ?? null,
         fillColor: tableHeader.metadata['color'] ?? previousTable?.fillColor ?? null,
         columns: [],
-        serviceName: service?.name ?? null,
         line: lineNumber,
       };
       if (existingIndex >= 0) {
@@ -655,11 +670,27 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
 
   const serviceIdByName = new Map(services.map((service) => [slug(service.name), service.id]));
   const serviceNameById = new Map(services.map((service) => [service.id, service.name]));
+  const resolveServiceId = (reference: string | null): string | null => {
+    if (!reference) {
+      return null;
+    }
+    const key = slug(reference);
+    const exact = serviceIdByName.get(key);
+    if (exact) {
+      return exact;
+    }
+    const match = services.find((service) => {
+      const name = slug(service.name);
+      return name.startsWith(key) || key.startsWith(name);
+    });
+    return match?.id ?? null;
+  };
   const tableByName = new Map<string, TableDraft[]>();
   for (const table of tables) {
-    const entries = tableByName.get(table.name.toLowerCase()) ?? [];
+    const key = slug(table.name);
+    const entries = tableByName.get(key) ?? [];
     entries.push(table);
-    tableByName.set(table.name.toLowerCase(), entries);
+    tableByName.set(key, entries);
   }
 
   const relationships: RelationshipDto[] = [];
@@ -675,7 +706,7 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
     const resolve = (endpoint: DslEndpoint): { table: TableDraft; column: ColumnDto } | null => {
       let candidates = tableByName.get(slug(endpoint.table)) ?? [];
       if (endpoint.service) {
-        const serviceId = serviceIdByName.get(slug(endpoint.service));
+        const serviceId = resolveServiceId(endpoint.service);
         candidates = candidates.filter((table) => table.serviceId === serviceId);
       }
       if (candidates.length > 1) {
@@ -741,6 +772,13 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
       } else if (first.column.primaryKey && !second.column.primaryKey) {
         source = second;
         target = first;
+        addDiagnostic({
+          severity: 'warning',
+          code: 'FK_DIRECTION_INFERRED',
+          message: `FK direction for "${pending.source.table}.${pending.source.column} < ${pending.target.table}.${pending.target.column}" was inferred from the declared primary key; both endpoints were preserved.`,
+          line: pending.position.line,
+          column: pending.position.column,
+        });
       } else {
         source = first;
         target = second;
@@ -891,15 +929,12 @@ export function semanticSignature(document: DiagramDocumentDto): string {
         table.id,
         table.name,
         table.description ?? '',
-        table.x,
-        table.y,
-        table.width,
-        table.height ?? '',
-        table.fillColor ?? '',
+        // Visual-only fields (x/y, size, colour) are not represented in DSL text.
+        // Including them made every table drag regenerate the DSL and add an undo step.
         table.columns
           .map(
             (column) =>
-              `${column.id}:${column.name}:${column.dataType}:${column.primaryKey ? 1 : 0}:${column.nullable ? 1 : 0}:${column.unique ? 1 : 0}:${column.identity ? 1 : 0}:${column.defaultValue ?? ''}:${column.comment ?? ''}`,
+              `${column.id}:${column.ordinal}:${column.name}:${column.dataType}:${column.primaryKey ? 1 : 0}:${column.nullable ? 1 : 0}:${column.unique ? 1 : 0}:${column.identity ? 1 : 0}:${column.defaultValue ?? ''}:${column.comment ?? ''}`,
           )
           .join('|'),
       ].join('~'),
@@ -936,56 +971,232 @@ function metadataText(metadata: Record<string, string>, skip: string[] = []): st
     : '';
 }
 
+function endpointName(document: DiagramDocumentDto, table: TableDto): string {
+  const services = document.canvas.services ?? [];
+  const tableMeta = document.canvas.tableMeta ?? {};
+  const serviceId =
+    table.serviceId ??
+    tableMeta[table.id]?.serviceId ??
+    services.find((service) => service.tableIds.includes(table.id))?.id ??
+    null;
+  const serviceName = serviceId ? services.find((service) => service.id === serviceId)?.name ?? null : null;
+  const qualified = serviceName ? `${serviceName}.${table.name}` : table.name;
+  return /^[A-Za-z_][\w.-]*$/.test(qualified) ? qualified : `"${qualified.replaceAll('"', '\\"')}"`;
+}
+
+export function serializeTableHeaderLine(document: DiagramDocumentDto, tableId: string): string | null {
+  const table = document.tables.find((item) => item.id === tableId);
+  if (!table) {
+    return null;
+  }
+  const metadata = { ...(document.canvas.tableMeta?.[table.id]?.metadata ?? {}) };
+  delete metadata['comment'];
+  delete metadata['description'];
+  return `${table.name}${metadataText(metadata)} {`;
+}
+
+export function serializeColumnLine(
+  document: DiagramDocumentDto,
+  tableId: string,
+  columnId: string,
+): string | null {
+  const column = document.tables
+    .find((table) => table.id === tableId)
+    ?.columns.find((item) => item.id === columnId);
+  if (!column) {
+    return null;
+  }
+  const columnMeta = document.canvas.columnMeta?.[column.id];
+  const flags: string[] = [];
+  if (column.primaryKey) {
+    flags.push('pk');
+  }
+  if (columnMeta?.foreignKey) {
+    flags.push('fk');
+  }
+  if (column.unique && !column.primaryKey) {
+    flags.push('unique');
+  }
+  if (!column.nullable) {
+    flags.push('not null');
+  }
+  if (column.identity) {
+    flags.push('identity');
+  }
+  if (column.defaultValue) {
+    flags.push(`default ${column.defaultValue}`);
+  }
+  const extra = metadataText(columnMeta?.metadata ?? {});
+  const comment = column.comment ? ` // ${column.comment}` : '';
+  return `${column.name} ${column.dataType}${flags.length ? ` ${flags.join(' ')}` : ''}${extra}${comment}`;
+}
+
+export function serializeServiceHeaderLine(document: DiagramDocumentDto, serviceId: string): string | null {
+  const service = (document.canvas.services ?? []).find((item) => item.id === serviceId);
+  if (!service) {
+    return null;
+  }
+  const metadata = { ...service.metadata };
+  delete metadata['collapsed'];
+  const suffix =
+    metadataText(metadata, ['color', 'icon', 'width']) ||
+    metadataText({ color: service.color, ...(service.icon ? { icon: service.icon } : {}) });
+  return `service ${service.name}${suffix} {`;
+}
+
+export function serializeRelationshipLine(
+  document: DiagramDocumentDto,
+  relationshipId: string,
+): string | null {
+  const relationship = document.relationships.find((item) => item.id === relationshipId);
+  if (!relationship) {
+    return null;
+  }
+  const source = document.tables.find((table) => table.id === relationship.sourceTableId);
+  const target = document.tables.find((table) => table.id === relationship.targetTableId);
+  const sourceColumn = source?.columns.find((column) => column.id === relationship.sourceColumnId);
+  const targetColumn = target?.columns.find((column) => column.id === relationship.targetColumnId);
+  if (!source || !target || !sourceColumn || !targetColumn) {
+    return null;
+  }
+  const meta = document.canvas.relationshipMeta?.[relationship.id];
+  const parts: string[] = [];
+  if (meta?.metadata['cardinality']) {
+    parts.push(`cardinality: ${meta.metadata['cardinality']}`);
+  }
+  if (relationship.joinType) {
+    parts.push(`join: ${relationship.joinType}`);
+  }
+  if (relationship.constraintName) {
+    parts.push(`constraint: ${relationship.constraintName}`);
+  }
+  if (relationship.onDelete) {
+    parts.push(`onDelete: ${relationship.onDelete}`);
+  }
+  if (relationship.onUpdate) {
+    parts.push(`onUpdate: ${relationship.onUpdate}`);
+  }
+  if (relationship.description) {
+    parts.push(`comment: ${relationship.description}`);
+  }
+  const suffix = parts.length ? ` [${parts.join(', ')}]` : '';
+  return `${endpointName(document, source)}.${sourceColumn.name} ${relationship.kind === 'DATABASE' ? '<' : '-'} ${endpointName(document, target)}.${targetColumn.name}${suffix}`;
+}
+
+export type DslTextTarget =
+  | { kind: 'table'; id: string }
+  | { kind: 'column'; id: string; tableId: string }
+  | { kind: 'relationship'; id: string }
+  | { kind: 'service'; id: string };
+
+export function regenerateDslFromDocument(document: DiagramDocumentDto): DiagramDocumentDto {
+  return {
+    ...document,
+    canvas: {
+      ...document.canvas,
+      dslText: serializeDsl(document),
+      dslSignature: semanticSignature(document),
+      diagnostics: [],
+    },
+  };
+}
+
+/**
+ * Updates only the source-mapped declaration changed by the visual editors.
+ * Falls back to a full regeneration when the document did not come from the
+ * DSL editor or the target no longer has a source line.
+ */
+export function patchDslText(
+  document: DiagramDocumentDto,
+  target: DslTextTarget,
+  remove = false,
+): DiagramDocumentDto {
+  const dslText = document.canvas.dslText;
+  const map = document.canvas.sourceMap;
+  if (!dslText || !map) {
+    return regenerateDslFromDocument(document);
+  }
+  const line =
+    target.kind === 'column'
+      ? map.columns[target.id]?.line
+      : target.kind === 'table'
+        ? map.tables[target.id]?.line
+        : target.kind === 'relationship'
+          ? map.relationships[target.id]?.line
+          : map.services[target.id]?.line;
+  if (!line || line < 1) {
+    return regenerateDslFromDocument(document);
+  }
+
+  const replacement =
+    target.kind === 'column'
+      ? serializeColumnLine(document, target.tableId, target.id)
+      : target.kind === 'table'
+        ? serializeTableHeaderLine(document, target.id)
+        : target.kind === 'relationship'
+          ? serializeRelationshipLine(document, target.id)
+          : serializeServiceHeaderLine(document, target.id);
+
+  const newline = dslText.includes('\r\n') ? '\r\n' : '\n';
+  const lines = dslText.split(newline);
+  const index = line - 1;
+  if (index >= lines.length) {
+    return regenerateDslFromDocument(document);
+  }
+  if (remove) {
+    lines.splice(index, 1);
+  } else {
+    if (!replacement) {
+      return regenerateDslFromDocument(document);
+    }
+    const indent = /^[ \t]*/.exec(lines[index])?.[0] ?? '';
+    lines[index] = `${indent}${replacement}`;
+  }
+
+  const sourceMap = { ...map };
+  if (remove) {
+    if (target.kind === 'column') {
+      sourceMap.columns = { ...sourceMap.columns };
+      delete sourceMap.columns[target.id];
+    } else if (target.kind === 'table') {
+      sourceMap.tables = { ...sourceMap.tables };
+      delete sourceMap.tables[target.id];
+    } else if (target.kind === 'relationship') {
+      sourceMap.relationships = { ...sourceMap.relationships };
+      delete sourceMap.relationships[target.id];
+    } else {
+      sourceMap.services = { ...sourceMap.services };
+      delete sourceMap.services[target.id];
+    }
+  }
+  return {
+    ...document,
+    canvas: {
+      ...document.canvas,
+      dslText: lines.join(newline),
+      dslSignature: semanticSignature(document),
+      diagnostics: [],
+      sourceMap,
+    },
+  };
+}
+
 /** Regenerate DSL from the canonical model for documents that did not originate in the editor. */
 export function serializeDsl(document: DiagramDocumentDto): string {
   const services = document.canvas.services ?? [];
   const tableMeta = document.canvas.tableMeta ?? {};
-  const columnMeta = document.canvas.columnMeta ?? {};
-  const relationshipMeta = document.canvas.relationshipMeta ?? {};
   const lines: string[] = ['# Generated from the diagram document'];
 
   const renderTable = (table: TableDto, indent: string): void => {
-    const meta = tableMeta[table.id];
-    const metadata = { ...(meta?.metadata ?? {}) };
-    delete metadata['comment'];
-    delete metadata['description'];
-    lines.push(`${indent}${table.name}${metadataText(metadata)} {`);
+    lines.push(`${indent}${serializeTableHeaderLine(document, table.id)}`);
     for (const column of table.columns) {
-      const columnDetails = columnMeta[column.id];
-      const flags: string[] = [];
-      if (column.primaryKey) {
-        flags.push('pk');
-      }
-      if (columnDetails?.foreignKey) {
-        flags.push('fk');
-      }
-      if (column.unique && !column.primaryKey) {
-        flags.push('unique');
-      }
-      if (!column.nullable) {
-        flags.push('not null');
-      }
-      if (column.identity) {
-        flags.push('identity');
-      }
-      if (column.defaultValue) {
-        flags.push(`default ${column.defaultValue}`);
-      }
-      const extra = metadataText(columnDetails?.metadata ?? {});
-      const comment = column.comment ? ` // ${column.comment}` : '';
-      lines.push(
-        `${indent}  ${column.name} ${column.dataType}${flags.length ? ` ${flags.join(' ')}` : ''}${extra}${comment}`,
-      );
+      lines.push(`${indent}  ${serializeColumnLine(document, table.id, column.id)}`);
     }
     lines.push(`${indent}}`);
   };
 
   for (const service of services) {
-    const metadata = { ...service.metadata };
-    delete metadata['collapsed'];
-    lines.push(
-      `service ${service.name}${metadataText(metadata, ['color', 'icon', 'width']) || metadataText({ color: service.color, ...(service.icon ? { icon: service.icon } : {}) })} {`,
-    );
+    lines.push(serializeServiceHeaderLine(document, service.id)!);
     for (const tableId of service.tableIds) {
       const table = document.tables.find((item) => item.id === tableId);
       if (table) {
@@ -1001,40 +1212,10 @@ export function serializeDsl(document: DiagramDocumentDto): string {
   }
 
   for (const relationship of document.relationships) {
-    const source = document.tables.find((table) => table.id === relationship.sourceTableId);
-    const target = document.tables.find((table) => table.id === relationship.targetTableId);
-    if (!source || !target) {
-      continue;
+    const line = serializeRelationshipLine(document, relationship.id);
+    if (line) {
+      lines.push(line);
     }
-    const sourceColumn = source.columns.find((column) => column.id === relationship.sourceColumnId);
-    const targetColumn = target.columns.find((column) => column.id === relationship.targetColumnId);
-    if (!sourceColumn || !targetColumn) {
-      continue;
-    }
-    const meta = relationshipMeta[relationship.id];
-    const parts: string[] = [];
-    if (meta?.metadata['cardinality']) {
-      parts.push(`cardinality: ${meta.metadata['cardinality']}`);
-    }
-    if (relationship.joinType) {
-      parts.push(`join: ${relationship.joinType}`);
-    }
-    if (relationship.constraintName) {
-      parts.push(`constraint: ${relationship.constraintName}`);
-    }
-    if (relationship.onDelete) {
-      parts.push(`onDelete: ${relationship.onDelete}`);
-    }
-    if (relationship.onUpdate) {
-      parts.push(`onUpdate: ${relationship.onUpdate}`);
-    }
-    if (relationship.description) {
-      parts.push(`comment: ${relationship.description}`);
-    }
-    const suffix = parts.length ? ` [${parts.join(', ')}]` : '';
-    lines.push(
-      `${source.name}.${sourceColumn.name} ${relationship.kind === 'DATABASE' ? '<' : '-'} ${target.name}.${targetColumn.name}${suffix}`,
-    );
   }
   return lines.join('\n');
 }

@@ -254,6 +254,7 @@ public class DiagramService {
         Set<UUID> tableIds = new HashSet<>();
         Set<UUID> columnIds = new HashSet<>();
         Set<UUID> relationshipIds = new HashSet<>();
+        Set<String> relationshipConnections = new HashSet<>();
         Set<String> tableNames = new HashSet<>();
         Map<UUID, UUID> columnToTable = new HashMap<>();
 
@@ -343,6 +344,20 @@ public class DiagramService {
             requireKnownTable(targetTableId, tableIds, "targetTableId");
             requireColumnInTable(sourceColumnId, sourceTableId, columnToTable, "sourceColumnId");
             requireColumnInTable(targetColumnId, targetTableId, columnToTable, "targetColumnId");
+
+            // One logical connection may only be stored once. Physical FKs are
+            // direction-insensitive; application joins keep their query direction.
+            String connectionKey = kind + "|" + sourceTableId + "|" + sourceColumnId + "|"
+                    + targetTableId + "|" + targetColumnId;
+            if ("DATABASE".equals(kind)) {
+                String reverseKey = kind + "|" + targetTableId + "|" + targetColumnId + "|"
+                        + sourceTableId + "|" + sourceColumnId;
+                connectionKey = connectionKey.compareTo(reverseKey) <= 0 ? connectionKey : reverseKey;
+            }
+            if (!relationshipConnections.add(connectionKey)) {
+                throw badDocument("Duplicate relationship connection between columns: "
+                        + sourceColumnId + " and " + targetColumnId);
+            }
 
             String joinType = normalizeNullable(relationship.joinType());
             String constraintName = normalizeNullable(relationship.constraintName());

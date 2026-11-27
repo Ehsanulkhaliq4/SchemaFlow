@@ -125,6 +125,26 @@ class DiagramIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void canvasExtrasRoundTripThroughPutAndGet() throws Exception {
+        Fixture fixture = fixture();
+        PreparedDocument prepared = fullDocument(1L, false);
+
+        request("/api/v1/diagrams/" + fixture.diagramId(), HttpMethod.PUT,
+                prepared.payload(), fixture.token(), HttpStatus.OK);
+
+        JsonNode canvas = request("/api/v1/diagrams/" + fixture.diagramId(),
+                HttpMethod.GET, null, fixture.token(), HttpStatus.OK).at("/data/canvas");
+        assertEquals("# users.id < orders.user_id", canvas.at("/dslText").asText());
+        assertEquals("signature-1", canvas.at("/dslSignature").asText());
+        assertEquals("USER-SERVICE DB", canvas.at("/services/0/name").asText());
+        assertEquals("#60a5fa", canvas.at("/services/0/color").asText());
+        assertEquals("TYPE_MISMATCH", canvas.at("/diagnostics/0/code").asText());
+        assertEquals(7, canvas.at("/sourceMap/tables/11111111-1111-4111-8111-111111111111/line").asInt());
+        assertEquals("people", canvas.at("/tableMeta/" + prepared.usersTable() + "/icon").asText());
+        assertEquals("Architecture note", canvas.at("/annotations/0/text").asText());
+    }
+
+    @Test
     void staleRevisionIsRejectedWithoutMutation() throws Exception {
         Fixture fixture = fixture();
         PreparedDocument first = fullDocument(1L, false);
@@ -148,6 +168,39 @@ class DiagramIntegrationTest extends AbstractIntegrationTest {
                 fullDocument(1L, true).payload(), fixture.token(), HttpStatus.BAD_REQUEST);
         assertError(error, "INVALID_DIAGRAM_DOCUMENT");
         assertTrue(error.at("/error/message").asText().contains("APPLICATION"));
+
+        JsonNode current = request("/api/v1/diagrams/" + fixture.diagramId(),
+                HttpMethod.GET, null, fixture.token(), HttpStatus.OK);
+        assertEquals(1L, current.at("/data/revision").asLong());
+        assertTrue(current.at("/data/tables").isEmpty());
+    }
+
+    @Test
+    void duplicateDatabaseConnectionIsRejectedEvenWhenDrawnBackwards() throws Exception {
+        Fixture fixture = fixture();
+        UUID usersTable = UUID.randomUUID();
+        UUID ordersTable = UUID.randomUUID();
+        UUID usersColumn = UUID.randomUUID();
+        UUID ordersColumn = UUID.randomUUID();
+        List<Map<String, Object>> tables = List.of(
+                table(usersTable, "users", 0, 0, 260, null, null,
+                        List.of(column(usersColumn, "id", "UUID", 0, true, false, false, false))),
+                table(ordersTable, "orders", 400, 0, 260, null, null,
+                        List.of(column(ordersColumn, "user_id", "UUID", 0, false, false, false,
+                                false))));
+        List<Map<String, Object>> relationships = List.of(
+                relationship(UUID.randomUUID(), "DATABASE", "users_orders", "ONE_TO_MANY",
+                        usersTable, usersColumn, ordersTable, ordersColumn,
+                        null, "fk_orders_user", "CASCADE"),
+                relationship(UUID.randomUUID(), "DATABASE", "users_orders_reverse", "ONE_TO_MANY",
+                        ordersTable, ordersColumn, usersTable, usersColumn,
+                        null, null, null));
+
+        JsonNode error = request("/api/v1/diagrams/" + fixture.diagramId(), HttpMethod.PUT,
+                document(1L, new Viewport(0, 0, 1), List.of(), tables, relationships),
+                fixture.token(), HttpStatus.BAD_REQUEST);
+        assertError(error, "INVALID_DIAGRAM_DOCUMENT");
+        assertTrue(error.at("/error/message").asText().contains("Duplicate relationship connection"));
 
         JsonNode current = request("/api/v1/diagrams/" + fixture.diagramId(),
                 HttpMethod.GET, null, fixture.token(), HttpStatus.OK);
@@ -269,6 +322,16 @@ class DiagramIntegrationTest extends AbstractIntegrationTest {
         Map<String, Object> document = document(revision,
                 new Viewport(12.5, -3.0, 1.75), List.of(usersTable.toString()),
                 tables, relationships);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> canvas = (Map<String, Object>) document.get("canvas");
+        Map<String, Object> tableMeta = new LinkedHashMap<>();
+        tableMeta.put("serviceId", null);
+        tableMeta.put("icon", "people");
+        tableMeta.put("color", "#60a5fa");
+        tableMeta.put("collapsed", false);
+        tableMeta.put("metadata", Map.of("color", "#60a5fa"));
+        tableMeta.put("comment", "users table");
+        canvas.put("tableMeta", Map.of(usersTable.toString(), tableMeta));
         return new PreparedDocument(document, usersTable, ordersTable, usersColumn,
                 usersEmail, databaseRelationship, applicationRelationship);
     }
@@ -284,6 +347,34 @@ class DiagramIntegrationTest extends AbstractIntegrationTest {
         view.put("zoom", viewport.zoom());
         canvas.put("viewport", view);
         canvas.put("selection", selection);
+        canvas.put("dslText", "# users.id < orders.user_id");
+        canvas.put("dslSignature", "signature-1");
+        Map<String, Object> service = new LinkedHashMap<>();
+        service.put("id", "22222222-2222-4222-8222-222222222222");
+        service.put("name", "USER-SERVICE DB");
+        service.put("color", "#60a5fa");
+        service.put("icon", "person");
+        service.put("x", 40);
+        service.put("y", 60);
+        service.put("width", 900);
+        service.put("height", 500);
+        service.put("collapsed", false);
+        service.put("metadata", Map.of("owner", "platform"));
+        service.put("tableIds", List.of());
+        canvas.put("services", List.of(service));
+        canvas.put("sourceMap", Map.of("tables", Map.of(
+                "11111111-1111-4111-8111-111111111111", Map.of("line", 7, "column", 3))));
+        canvas.put("diagnostics", List.of(Map.of(
+                "severity", "warning",
+                "code", "TYPE_MISMATCH",
+                "message", "Preserved warning",
+                "line", 9,
+                "column", 1)));
+        canvas.put("annotations", List.of(Map.of(
+                "id", UUID.randomUUID().toString(),
+                "text", "Architecture note",
+                "x", 25.0,
+                "y", 35.0)));
 
         Map<String, Object> document = new LinkedHashMap<>();
         document.put("name", "Updated diagram");

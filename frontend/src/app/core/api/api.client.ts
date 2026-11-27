@@ -23,6 +23,11 @@ export class ApiClient {
       .pipe(map((response) => this.unwrap(response)));
   }
 
+  /** For binary export endpoints that stream the file instead of an API envelope. */
+  postBlob(path: string, body?: unknown): Observable<Blob> {
+    return this.http.post(this.url(path), body ?? {}, { responseType: 'blob' });
+  }
+
   /** For endpoints that intentionally return `data: null` (for example logout). */
   postVoid(path: string, body?: unknown): Observable<void> {
     return this.http

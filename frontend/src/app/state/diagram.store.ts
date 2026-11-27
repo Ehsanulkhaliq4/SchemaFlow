@@ -9,9 +9,12 @@ import type {
   RelationshipDto,
   ServiceMeta,
   TableDto,
+  TableVisualMeta,
   ViewportDto,
 } from '../core/api/api.models';
 import {
+  addAnnotation,
+  assignTableToService,
   addColumn,
   addRelationship,
   addService,
@@ -21,29 +24,44 @@ import {
   newColumn,
   newId,
   newService,
+  nextColumnOrdinal,
+  removeAnnotation,
   removeColumn,
   removeRelationship,
   removeService,
   removeTable,
+  duplicateTable,
   servicesOf,
   setDslState,
   setLayout,
   setViewport,
   toggleService,
+  reorderColumn,
   updateColumn,
+  updateColumnProperties,
   updateDocumentMeta,
   updateRelationship,
   updateService,
   updateTable,
+  updateTableMeta,
 } from '../features/diagram/diagram.commands';
-import { applyDsl, semanticSignature, serializeDsl } from '../features/dsl/dsl-parser';
+import type { ColumnPropertyPatch } from '../features/diagram/diagram.commands';
+import { repairRelationships } from '../features/diagram/relationship-edges';
+import {
+  applyDsl,
+  patchDslText,
+  regenerateDslFromDocument,
+  semanticSignature,
+  serializeDsl,
+} from '../features/dsl/dsl-parser';
 import { DiagramService } from '../features/diagram/diagram.service';
 
 export type DiagramSelection =
   | { kind: 'table'; id: string }
   | { kind: 'column'; id: string; tableId: string }
   | { kind: 'relationship'; id: string }
-  | { kind: 'service'; id: string };
+  | { kind: 'service'; id: string }
+  | { kind: 'annotation'; id: string };
 
 export interface DiagramCommand {
   readonly id: string;
@@ -55,6 +73,34 @@ export interface DiagramCommand {
 export interface DiagramFocusRequest {
   readonly selection: DiagramSelection;
   readonly token: number;
+}
+
+/** Selections can be invalidated by DSL reparses or cascading deletes. */
+function selectionIsValid(
+  document: DiagramDocumentDto | null,
+  selection: DiagramSelection | null,
+): boolean {
+  if (!selection || !document) {
+    return selection === null;
+  }
+  switch (selection.kind) {
+    case 'table':
+      return document.tables.some((table) => table.id === selection.id);
+    case 'column':
+      return document.tables.some(
+        (table) =>
+          table.id === selection.tableId &&
+          table.columns.some((column) => column.id === selection.id),
+      );
+    case 'relationship':
+      return document.relationships.some((item) => item.id === selection.id);
+    case 'service':
+      return servicesOf(document).some((service) => service.id === selection.id);
+    case 'annotation':
+      return (document.canvas.annotations ?? []).some((item) => item.id === selection.id);
+    default:
+      return false;
+  }
 }
 
 interface DiagramState {
@@ -125,6 +171,13 @@ export const DiagramStore = signalStore(
       }
       return servicesOf(document()!).find((service) => service.id === selected.id) ?? null;
     }),
+    selectedAnnotation: computed(() => {
+      const selected = selection();
+      if (!selected || selected.kind !== 'annotation') {
+        return null;
+      }
+      return document()?.canvas.annotations?.find((item) => item.id === selected.id) ?? null;
+    }),
     serviceGroups: computed<ServiceMeta[]>(() => {
       const current = document();
       return current ? servicesOf(current) : [];
@@ -134,7 +187,7 @@ export const DiagramStore = signalStore(
     (store, service = inject(DiagramService)) => ({
       setDocument(document: DiagramDocumentDto, dirty = false): void {
         patchState(store, {
-          document,
+          document: repairRelationships(document),
           dirty,
           selection: null,
           multiSelection: [],
@@ -163,7 +216,7 @@ export const DiagramStore = signalStore(
         try {
           const document = await firstValueFrom(service.getDiagram(id));
           patchState(store, {
-            document,
+            document: repairRelationships(document),
             loading: false,
             dirty: false,
             selection: null,
@@ -181,7 +234,7 @@ export const DiagramStore = signalStore(
         try {
           const document = await firstValueFrom(service.createDiagram(projectId, request));
           patchState(store, {
-            document,
+            document: repairRelationships(document),
             loading: false,
             dirty: false,
             selection: null,
@@ -210,6 +263,9 @@ export const DiagramStore = signalStore(
           undoStack: [...store.undoStack(), command],
           redoStack: [],
           error: null,
+          ...(selectionIsValid(after, store.selection())
+            ? {}
+            : { selection: null, multiSelection: [] }),
         });
       },
       undo(): void {
@@ -262,12 +318,16 @@ export const DiagramStore = signalStore(
               relationships: current.relationships,
             }),
           );
+          const repaired = repairRelationships(saved);
           patchState(store, {
-            document: saved,
+            document: repaired,
             saving: false,
             dirty: false,
             undoStack: [],
             redoStack: [],
+            ...(selectionIsValid(repaired, store.selection())
+              ? {}
+              : { selection: null, multiSelection: [] }),
           });
           return true;
         } catch (error) {
@@ -295,26 +355,6 @@ export const DiagramStore = signalStore(
           focusRequest: { selection, token: Date.now() + Math.random() },
         });
       },
-      applyDslText(source: string): void {
-        store.execute('Edit DSL', (document) => applyDsl(document, source));
-      },
-      regenerateDsl(): void {
-        const current = store.document();
-        if (!current) {
-          return;
-        }
-        const signature = semanticSignature(current);
-        if (current.canvas.dslText && current.canvas.dslSignature === signature) {
-          return;
-        }
-        store.execute('Regenerate DSL', (document) =>
-          setDslState(document, {
-            dslText: serializeDsl(document),
-            dslSignature: signature,
-            diagnostics: [],
-          }),
-        );
-      },
       clearError(): void {
         patchState(store, { error: null });
       },
@@ -337,6 +377,26 @@ export const DiagramStore = signalStore(
     }),
   ),
   withMethods((store) => ({
+    applyDslText(source: string): void {
+      store.execute('Edit DSL', (document) => applyDsl(document, source));
+    },
+    regenerateDsl(force = false): void {
+      const current = store.document();
+      if (!current) {
+        return;
+      }
+      const signature = semanticSignature(current);
+      if (!force && current.canvas.dslText && current.canvas.dslSignature === signature) {
+        return;
+      }
+      store.execute('Regenerate DSL', (document) =>
+        setDslState(document, {
+          dslText: serializeDsl(document),
+          dslSignature: signature,
+          diagnostics: [],
+        }),
+      );
+    },
     updateMeta(
       patch: Partial<Pick<DiagramDocumentDto, 'name' | 'description' | 'databaseType'>>,
     ): void {
@@ -356,7 +416,7 @@ export const DiagramStore = signalStore(
           fillColor: null,
           columns: [newColumn(0, true)],
         };
-        store.execute('Add table', (document) => addTable(document, table));
+        store.execute('Add table', (document) => regenerateDslFromDocument(addTable(document, table)));
         store.select({ kind: 'table', id: table.id });
       }
     },
@@ -364,11 +424,36 @@ export const DiagramStore = signalStore(
       store.execute('Move table', (document) => moveTable(document, id, x, y));
     },
     updateTable(id: string, patch: Partial<Omit<TableDto, 'id' | 'columns'>>): void {
-      store.execute('Edit table', (document) => updateTable(document, id, patch));
+      store.execute('Edit table', (document) =>
+        patchDslText(updateTable(document, id, patch), { kind: 'table', id }),
+      );
     },
     deleteTable(id: string): void {
-      store.execute('Delete table', (document) => removeTable(document, id));
+      store.execute('Delete table', (document) =>
+        regenerateDslFromDocument(removeTable(document, id)),
+      );
       store.select(null);
+    },
+    duplicateTable(id: string): void {
+      let copiedId: string | null = null;
+      store.execute('Duplicate table', (document) => {
+        const result = duplicateTable(document, id);
+        copiedId = result.id;
+        return regenerateDslFromDocument(result.document);
+      });
+      if (copiedId) {
+        store.select({ kind: 'table', id: copiedId });
+      }
+    },
+    updateTableMeta(id: string, patch: Partial<TableVisualMeta>): void {
+      store.execute('Edit table appearance', (document) =>
+        patchDslText(updateTableMeta(document, id, patch), { kind: 'table', id }),
+      );
+    },
+    assignTableToService(tableId: string, serviceId: string | null): void {
+      store.execute('Assign table to service', (document) =>
+        regenerateDslFromDocument(assignTableToService(document, tableId, serviceId)),
+      );
     },
     addColumn(tableId: string): void {
       const current = store.document();
@@ -376,8 +461,10 @@ export const DiagramStore = signalStore(
       if (!table) {
         return;
       }
-      const column = newColumn(table.columns.length);
-      store.execute('Add column', (document) => addColumn(document, tableId, column));
+      const column = newColumn(nextColumnOrdinal(table));
+      store.execute('Add column', (document) =>
+        regenerateDslFromDocument(addColumn(document, tableId, column)),
+      );
       store.select({ kind: 'column', id: column.id, tableId });
     },
     updateColumn(
@@ -385,23 +472,62 @@ export const DiagramStore = signalStore(
       columnId: string,
       patch: Partial<Omit<ColumnDto, 'id' | 'ordinal'>>,
     ): void {
-      store.execute('Edit column', (document) => updateColumn(document, tableId, columnId, patch));
+      store.execute('Edit column', (document) =>
+        patchDslText(updateColumn(document, tableId, columnId, patch), {
+          kind: 'column',
+          tableId,
+          id: columnId,
+        }),
+      );
+    },
+    updateColumnProperties(
+      tableId: string,
+      columnId: string,
+      patch: ColumnPropertyPatch,
+    ): void {
+      store.execute('Edit column properties', (document) =>
+        patchDslText(updateColumnProperties(document, tableId, columnId, patch), {
+          kind: 'column',
+          tableId,
+          id: columnId,
+        }),
+      );
+    },
+    reorderColumn(tableId: string, columnId: string, direction: -1 | 1): void {
+      store.execute('Reorder column', (document) =>
+        patchDslText(reorderColumn(document, tableId, columnId, direction), {
+          kind: 'column',
+          tableId,
+          id: columnId,
+        }),
+      );
     },
     deleteColumn(tableId: string, columnId: string): void {
-      store.execute('Delete column', (document) => removeColumn(document, tableId, columnId));
+      store.execute('Delete column', (document) =>
+        regenerateDslFromDocument(removeColumn(document, tableId, columnId)),
+      );
       store.select({ kind: 'table', id: tableId });
     },
     addRelationship(relationship: RelationshipDto): void {
-      store.execute('Add relationship', (document) => addRelationship(document, relationship));
-      store.select({ kind: 'relationship', id: relationship.id });
+      const before = store.document();
+      store.execute('Add relationship', (document) =>
+        regenerateDslFromDocument(addRelationship(document, relationship)),
+      );
+      // A rejected duplicate must not leave an inspector selection pointing at a
+      // relationship that was never added to canonical state.
+      if (before && store.document() !== before) {
+        store.select({ kind: 'relationship', id: relationship.id });
+      }
     },
     updateRelationship(id: string, patch: Partial<Omit<RelationshipDto, 'id'>>): void {
       store.execute('Edit relationship', (document) =>
-        updateRelationship(document, id, patch),
+        patchDslText(updateRelationship(document, id, patch), { kind: 'relationship', id }),
       );
     },
     deleteRelationship(id: string): void {
-      store.execute('Delete relationship', (document) => removeRelationship(document, id));
+      store.execute('Delete relationship', (document) =>
+        patchDslText(removeRelationship(document, id), { kind: 'relationship', id }, true),
+      );
       store.select(null);
     },
     setLayout(positions: Record<string, { x: number; y: number }>): void {
@@ -413,20 +539,48 @@ export const DiagramStore = signalStore(
         return;
       }
       const service = newService(servicesOf(current).length + 1, x, y);
-      store.execute('Add service group', (document) => addService(document, service));
+      store.execute('Add service group', (document) =>
+        regenerateDslFromDocument(addService(document, service)),
+      );
       store.select({ kind: 'service', id: service.id });
     },
     moveServiceGroup(id: string, x: number, y: number): void {
       store.execute('Move service group', (document) => moveService(document, id, x, y));
     },
     updateServiceGroup(id: string, patch: Partial<Omit<ServiceMeta, 'id'>>): void {
-      store.execute('Edit service group', (document) => updateService(document, id, patch));
+      store.execute('Edit service group', (document) =>
+        patchDslText(updateService(document, id, patch), { kind: 'service', id }),
+      );
     },
     toggleServiceGroup(id: string): void {
       store.execute('Toggle service group', (document) => toggleService(document, id));
     },
     deleteServiceGroup(id: string): void {
-      store.execute('Delete service group', (document) => removeService(document, id));
+      store.execute('Delete service group', (document) =>
+        regenerateDslFromDocument(removeService(document, id)),
+      );
+      store.select(null);
+    },
+    addAnnotation(text: string, x: number, y: number): void {
+      const id = newId();
+      store.execute('Add annotation', (document) =>
+        addAnnotation(document, { id, text, x, y }),
+      );
+      store.select({ kind: 'annotation', id });
+    },
+    updateAnnotation(id: string, text: string): void {
+      store.execute('Edit annotation', (current) => ({
+        ...current,
+        canvas: {
+          ...current.canvas,
+          annotations: (current.canvas.annotations ?? []).map((item) =>
+            item.id === id ? { ...item, text } : item,
+          ),
+        },
+      }));
+    },
+    deleteAnnotation(id: string): void {
+      store.execute('Delete annotation', (document) => removeAnnotation(document, id));
       store.select(null);
     },
   })),

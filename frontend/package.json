@@ -24,6 +24,7 @@
     "@antv/x6": "^3.1.8",
     "@antv/x6-angular-shape": "^3.0.1",
     "@ngrx/signals": "^22.0.1",
+    "jspdf": "^4.2.1",
     "monaco-editor": "^0.55.1",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"

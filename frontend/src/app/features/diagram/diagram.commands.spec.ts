@@ -80,6 +80,52 @@ describe('diagram commands', () => {
     expect(twice.relationships).toHaveLength(1);
   });
 
+  it('prevents a kind change from duplicating an existing database relationship', () => {
+    const database = newRelationship('table-a', 'col-a-id', 'table-b', 'col-b-id');
+    const application: RelationshipDto = {
+      ...newRelationship('table-a', 'col-a-email', 'table-b', 'col-b-id'),
+      id: 'app-1',
+      kind: 'APPLICATION',
+    };
+    const document = addRelationship(
+      addRelationship(documentWithTables(), database),
+      application,
+    );
+    const switchedToDuplicate = updateRelationship(document, 'app-1', {
+      kind: 'DATABASE',
+      sourceColumnId: 'col-a-id',
+    });
+
+    expect(switchedToDuplicate).toBe(document);
+    expect(switchedToDuplicate.relationships).toHaveLength(2);
+    expect(
+      switchedToDuplicate.relationships.filter(
+        (item) =>
+          item.kind === 'DATABASE' &&
+          item.sourceTableId === 'table-a' &&
+          item.sourceColumnId === 'col-a-id',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('treats a reversed database connection as the same relationship but keeps other columns', () => {
+    const document = addRelationship(
+      documentWithTables(),
+      newRelationship('table-a', 'col-a-id', 'table-b', 'col-b-id'),
+    );
+    const reversed = addRelationship(
+      document,
+      newRelationship('table-b', 'col-b-id', 'table-a', 'col-a-id'),
+    );
+    expect(reversed).toBe(document);
+
+    const anotherColumn = addRelationship(
+      document,
+      newRelationship('table-a', 'col-a-email', 'table-b', 'col-b-id'),
+    );
+    expect(anotherColumn.relationships).toHaveLength(2);
+  });
+
   it('keeps application relationships free of FK metadata', () => {
     const application: RelationshipDto = {
       ...newRelationship('table-a', 'col-a-id', 'table-b', 'col-b-id'),

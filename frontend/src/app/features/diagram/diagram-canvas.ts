@@ -7,29 +7,47 @@ import {
   inject,
   Injector,
   OnDestroy,
+  signal,
   ViewChild,
   ViewContainerRef,
 } from '@angular/core';
 import { DagreLayout } from '@antv/layout';
-import { Graph, type Edge as X6Edge, type Node as X6Node } from '@antv/x6';
+import { Export as X6Export, Graph, MiniMap, type Edge as X6Edge, type Node as X6Node } from '@antv/x6';
 import { register } from '@antv/x6-angular-shape';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatIconModule } from '@angular/material/icon';
+import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { firstValueFrom } from 'rxjs';
 import type {
+  CanvasAnnotation,
   DiagramDocumentDto,
-  RelationshipDto,
+  ServiceMeta,
   TableDto,
   ViewportDto,
 } from '../../core/api/api.models';
 import { DiagramStore, type DiagramSelection } from '../../state/diagram.store';
 import { UiStore } from '../../state/ui.store';
-import { newRelationship, setLayout } from './diagram.commands';
+import { newRelationship, servicesOf, setLayout } from './diagram.commands';
+import { NameDialog, type NameDialogData, type NameDialogResult } from './name-dialog';
+import { parseDsl, serializeDsl } from '../dsl/dsl-parser';
+import {
+  edgeSignature,
+  isDuplicateConnection,
+  portSignature,
+  relationshipColor,
+  relationshipEdgeSpecs,
+  relationshipLabel,
+  type RelationshipEdgeSpec,
+  type RelationshipVisibility,
+} from './relationship-edges';
+import { ServiceNode } from './service-node';
 import { TableNode } from './table-node';
 
 const TABLE_SHAPE = 'erd-table';
+const SERVICE_SHAPE = 'erd-service';
 const HEADER_HEIGHT = 34;
 const ROW_HEIGHT = 26;
 
@@ -64,8 +82,8 @@ const PORT_GROUPS = {
       circle: {
         r: 5,
         magnet: true,
-        stroke: '#3f51b5',
-        fill: '#ffffff',
+        stroke: '#3fb950',
+        fill: '#161b22',
         strokeWidth: 1.5,
         cursor: 'crosshair',
       },
@@ -78,8 +96,8 @@ const PORT_GROUPS = {
       circle: {
         r: 5,
         magnet: true,
-        stroke: '#f59e0b',
-        fill: '#ffffff',
+        stroke: '#f0883e',
+        fill: '#161b22',
         strokeWidth: 1.5,
         cursor: 'crosshair',
       },
@@ -88,6 +106,19 @@ const PORT_GROUPS = {
   },
 };
 
+function matches(table: TableDto, query: string): boolean {
+  if (!query) {
+    return false;
+  }
+  return (
+    table.name.toLowerCase().includes(query) ||
+    table.columns.some(
+      (column) =>
+        column.name.toLowerCase().includes(query) || column.dataType.toLowerCase().includes(query),
+    )
+  );
+}
+
 /**
  * X6 is a pure view of the canonical diagram document. Every table move,
  * relationship connection, selection and layout is reported to DiagramStore;
@@ -95,31 +126,89 @@ const PORT_GROUPS = {
  */
 @Component({
   selector: 'app-diagram-canvas',
-  imports: [MatButtonModule, MatDividerModule, MatIconModule, MatTooltipModule],
+  imports: [
+    MatButtonModule,
+    MatDividerModule,
+    MatIconModule,
+    MatMenuModule,
+    MatTooltipModule,
+  ],
   template: `
-    <div class="canvas-toolbar">
-      <button mat-button (click)="addTable()" [disabled]="!store.hasDocument()">
-        <mat-icon>table_chart</mat-icon> Add table
+    <div class="canvas-topbar">
+      <span class="canvas-name">{{ store.document()?.name ?? 'Untitled diagram' }}</span>
+      <span class="spacer"></span>
+      <button mat-button (click)="zoomOut()" [disabled]="!store.hasDocument()" matTooltip="Zoom out">
+        <mat-icon>remove</mat-icon>
       </button>
-      <button mat-button (click)="autoLayout()" [disabled]="!store.hasDocument()">
-        <mat-icon>account_tree</mat-icon> Auto layout
+      <span class="zoom-percent">{{ zoomPercent }}%</span>
+      <button mat-button (click)="zoomIn()" [disabled]="!store.hasDocument()" matTooltip="Zoom in">
+        <mat-icon>add</mat-icon>
       </button>
-      <button mat-button (click)="fit()" [disabled]="!store.hasDocument()">
+      <button mat-button (click)="fit()" [disabled]="!store.hasDocument()" matTooltip="Fit to screen">
         <mat-icon>fit_screen</mat-icon> Fit
       </button>
-      <mat-divider vertical />
-      <button mat-button (click)="deleteSelected()" [disabled]="!store.selection()"
-              matTooltip="Delete selected table, column or relationship">
-        <mat-icon>delete</mat-icon> Delete
+      <button mat-button [matMenuTriggerFor]="layoutMenu" [disabled]="!store.hasDocument()">
+        <mat-icon>account_tree</mat-icon> Layout
       </button>
-      <button mat-button (click)="refreshCanvas()" [disabled]="!store.hasDocument()"
-              matTooltip="Refresh canvas from saved diagram state (removes stray lines)">
-        <mat-icon>refresh</mat-icon> Refresh
-      </button>
-      <span class="toolbar-spacer"></span>
-      <span class="canvas-hint">Drag a column port to another column port to connect</span>
     </div>
-    <div #host class="x6-host" (wheel)="onWheel($event)"></div>
+    <mat-menu #layoutMenu="matMenu">
+      <button mat-menu-item (click)="autoLayout()"><mat-icon>account_tree</mat-icon> Auto layout</button>
+      <button mat-menu-item (click)="hierarchicalLayout()"><mat-icon>tree</mat-icon> Hierarchical layout</button>
+      <button mat-menu-item (click)="groupByServiceLayout()"><mat-icon>groups</mat-icon> Group by service</button>
+      <button mat-menu-item (click)="compactLayout()"><mat-icon>grid_view</mat-icon> Compact layout</button>
+      <button mat-menu-item (click)="resetLayout()"><mat-icon>restart_alt</mat-icon> Reset layout</button>
+    </mat-menu>
+
+    <div
+      #host
+      class="x6-host"
+      [class.connecting]="connectMode"
+      [class.no-grid]="!ui.showGrid()"
+      (wheel)="onWheel($event)"
+    ></div>
+
+    <div class="floating-toolbar" role="toolbar" aria-label="Canvas tools">
+      <button mat-icon-button (click)="selectMode()" matTooltip="Select (V)" [class.active]="!panMode && !connectMode">
+        <mat-icon>near_me</mat-icon>
+      </button>
+      <button mat-icon-button (click)="togglePanMode()" matTooltip="Move / pan canvas (H)" [class.active]="panMode">
+        <mat-icon>pan_tool</mat-icon>
+      </button>
+      <mat-divider />
+      <button mat-icon-button (click)="addTable()" [disabled]="!store.hasDocument()" matTooltip="Add table">
+        <mat-icon>table_chart</mat-icon>
+      </button>
+      <button mat-icon-button (click)="toggleConnectMode()" [disabled]="!store.hasDocument()"
+              [class.active]="connectMode" matTooltip="Add relationship — drag between column ports">
+        <mat-icon>link</mat-icon>
+      </button>
+      <button mat-icon-button (click)="addAnnotation()" [disabled]="!store.hasDocument()" matTooltip="Add text annotation">
+        <mat-icon>text_fields</mat-icon>
+      </button>
+      <button mat-icon-button (click)="addServiceGroup()" [disabled]="!store.hasDocument()" matTooltip="Add service group">
+        <mat-icon>dashboard_customize</mat-icon>
+      </button>
+      <mat-divider />
+      <button mat-icon-button (click)="deleteSelected()" [disabled]="!store.selection()" matTooltip="Delete selection (Delete)">
+        <mat-icon>delete</mat-icon>
+      </button>
+      <button mat-icon-button (click)="refreshCanvas()" [disabled]="!store.hasDocument()" matTooltip="Refresh canvas">
+        <mat-icon>refresh</mat-icon>
+      </button>
+    </div>
+
+    <div #minimap class="minimap" [class.hidden]="!ui.showMinimap()"></div>
+    <div #contextAnchor class="context-anchor" [style.left.px]="contextX" [style.top.px]="contextY"></div>
+    <mat-menu #contextMenu="matMenu">
+      <button mat-menu-item (click)="contextAction('table')"><mat-icon>table_chart</mat-icon> Add table here</button>
+      <button mat-menu-item (click)="contextAction('service')"><mat-icon>dashboard_customize</mat-icon> Add service group here</button>
+      <button mat-menu-item (click)="contextAction('annotation')"><mat-icon>text_fields</mat-icon> Add annotation here</button>
+      <mat-divider />
+      <button mat-menu-item (click)="contextAction('focus')" [disabled]="!store.selection()"><mat-icon>center_focus_strong</mat-icon> Focus selection</button>
+      <button mat-menu-item (click)="contextAction('collapse')" [disabled]="contextSelection()?.kind !== 'service'"><mat-icon>unfold_less</mat-icon> Toggle group collapse</button>
+      <button mat-menu-item (click)="contextAction('visibility')" [disabled]="contextSelection()?.kind !== 'service'"><mat-icon>visibility_off</mat-icon> Toggle group visibility</button>
+      <button mat-menu-item (click)="contextAction('delete')" [disabled]="!store.selection()" color="warn"><mat-icon>delete</mat-icon> Delete selection</button>
+    </mat-menu>
   `,
   styles: `
     :host {
@@ -132,71 +221,121 @@ const PORT_GROUPS = {
       min-height: 0;
       position: relative;
       overflow: hidden;
-      background: #fbfcff;
+      background: #0d1117;
+      color: #c9d1d9;
+      font-family: 'Inter', 'Segoe UI', sans-serif;
     }
-
-    .canvas-toolbar {
-      flex: 0 0 40px;
+    .canvas-topbar {
+      flex: 0 0 38px;
       display: flex;
       align-items: center;
-      gap: 4px;
-      padding: 2px 10px;
-      border-bottom: 1px solid #dfe5f0;
-      background: #ffffff;
+      gap: 3px;
+      padding: 0 12px;
+      border-bottom: 1px solid #30363d;
+      background: #161b22;
       font-size: 12px;
-      z-index: 2;
+      z-index: 3;
     }
-
-    .canvas-toolbar button {
-      font-size: 12px;
-      min-width: 0;
-      padding: 0 10px;
-    }
-
-    .toolbar-spacer {
-      flex: 1;
-    }
-
-    .canvas-hint {
-      color: #8592a8;
-      white-space: nowrap;
-    }
-
+    .canvas-name { font-weight: 700; color: #f0f6fc; letter-spacing: 0.02em; }
+    .spacer { flex: 1; }
+    .zoom-percent { min-width: 44px; text-align: center; color: #8b949e; font-size: 11px; }
+    .canvas-topbar button { color: #c9d1d9; font-size: 11px; min-width: 0; padding: 0 8px; }
     .x6-host {
       flex: 1 1 auto;
       width: 100%;
       min-width: 0;
       min-height: 0;
       overflow: hidden;
-      background-image: radial-gradient(#d5dce9 1px, transparent 1px);
-      background-size: 20px 20px;
+      background-color: #0d1117;
+      background-image: radial-gradient(#30363d 1px, transparent 1px);
+      background-size: 22px 22px;
     }
+    .x6-host.no-grid { background-image: none; }
+    .floating-toolbar {
+      position: absolute;
+      top: 54px;
+      left: 12px;
+      z-index: 4;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 5px;
+      border: 1px solid #30363d;
+      border-radius: 12px;
+      background: rgb(22 27 34 / 94%);
+      box-shadow: 0 12px 30px rgb(0 0 0 / 45%);
+    }
+    .floating-toolbar button { color: #8b949e; }
+    .floating-toolbar button.active { color: #58a6ff; background: rgb(88 166 255 / 14%); }
+    .floating-toolbar mat-divider { border-top-color: #30363d; margin: 3px 4px; }
+    .minimap {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      z-index: 4;
+      width: 190px;
+      height: 120px;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #161b22;
+      box-shadow: 0 10px 24px rgb(0 0 0 / 40%);
+    }
+    .minimap.hidden { display: none; }
+    .context-anchor { position: absolute; width: 1px; height: 1px; pointer-events: none; }
+    .x6-host.connecting ::ng-deep .magnet circle { stroke: #58a6ff; r: 7; }
   `,
 })
 export class DiagramCanvas implements OnDestroy {
   @ViewChild('host', { static: true }) private readonly host!: ElementRef<HTMLDivElement>;
+  @ViewChild('minimap') private readonly minimapHost?: ElementRef<HTMLDivElement>;
+  @ViewChild('contextAnchor') private readonly contextAnchor!: ElementRef<HTMLDivElement>;
+  @ViewChild('contextMenuTrigger') private readonly contextMenuTrigger?: MatMenuTrigger;
 
   readonly store = inject(DiagramStore);
-  private readonly ui = inject(UiStore);
+  readonly ui = inject(UiStore);
   private readonly dialog = inject(MatDialog);
   private readonly injector = inject(Injector);
   private readonly viewContainerRef = inject(ViewContainerRef);
 
   private graph: Graph | null = null;
+  private minimap: MiniMap | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private suppressGraphEvents = false;
-  private lastSignature = '';
-  private lastSelectionKey = '';
+  private lastStructureSignature = '';
+  private lastPositionsSignature = '';
+  private lastEdgeSignature = '';
+  private lastNodeDataSignature = '';
+  private readonly lastPortSignatures = new Map<string, string>();
+  private lastHighlightKey = '';
   private lastDocumentId = '';
   private tempEdgeSequence = 0;
   private readonly tempEdgeIds = new Set<string>();
+  private readonly hovered = signal<string | null>(null);
+  private readonly contextSelection = signal<DiagramSelection | null>(null);
+
+  panMode = false;
+  connectMode = false;
+  zoomPercent = 100;
+  contextX = 0;
+  contextY = 0;
 
   private readonly sync = effect(() => {
     const document = this.store.document();
     const visibility = this.ui.relationshipVisibility();
     const selection = this.store.selection();
+    const multiSelection = this.store.multiSelection();
+    const hovered = this.hovered();
+    const hiddenServices = this.ui.hiddenServiceIds();
+    const query = this.ui.searchQuery();
+    const grid = this.ui.showGrid();
     if (this.graph && document) {
-      this.reconcile(document, visibility, selection);
+      this.reconcile(document, visibility, selection, multiSelection, hovered, hiddenServices, query);
+      if (grid) {
+        this.graph.grid.show();
+      } else {
+        this.graph.grid.hide();
+      }
     }
   });
 
@@ -206,6 +345,8 @@ export class DiagramCanvas implements OnDestroy {
 
   ngOnDestroy(): void {
     this.resizeObserver?.disconnect();
+    this.minimap?.dispose();
+    this.minimap = null;
     this.graph?.dispose();
     this.graph = null;
   }
@@ -216,7 +357,12 @@ export class DiagramCanvas implements OnDestroy {
       return;
     }
     const target = event.target as HTMLElement | null;
-    if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) {
+    if (
+      target &&
+      (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
+        target.isContentEditable ||
+        target.closest('.monaco-editor'))
+    ) {
       return;
     }
     const key = event.key.toLowerCase();
@@ -230,12 +376,38 @@ export class DiagramCanvas implements OnDestroy {
     } else if ((event.ctrlKey || event.metaKey) && key === 'y') {
       event.preventDefault();
       this.store.redo();
+    } else if ((event.ctrlKey || event.metaKey) && key === 's') {
+      event.preventDefault();
     } else if (key === 'escape') {
+      this.connectMode = false;
+      this.panMode = false;
+      this.togglePanning();
       this.cleanupTempEdges();
+    } else if (key === 'v') {
+      this.selectMode();
+    } else if (key === 'h') {
+      this.togglePanMode();
     } else if (key === 'delete' || key === 'backspace') {
       event.preventDefault();
       this.deleteSelected();
     }
+  }
+
+  @HostListener('document:erd-column-context', ['$event'])
+  onColumnContext(event: Event): void {
+    const detail = (event as CustomEvent<{
+      tableId: string;
+      columnId: string;
+      event: MouseEvent;
+    }>).detail;
+    const selection: DiagramSelection = {
+      kind: 'column',
+      id: detail.columnId,
+      tableId: detail.tableId,
+    };
+    this.store.select(selection);
+    this.contextSelection.set(selection);
+    this.openContextMenu(detail.event);
   }
 
   onWheel(event: WheelEvent): void {
@@ -252,55 +424,235 @@ export class DiagramCanvas implements OnDestroy {
     this.captureViewport();
   }
 
-  addTable(): void {
-    const graph = this.graph;
-    if (!graph) {
+  /** Mouseup outside the X6 host (toolbar, menus, minimap) must also end a connection. */
+  @HostListener('document:mouseup')
+  onDocumentMouseUp(): void {
+    if (this.tempEdgeIds.size > 0) {
+      queueMicrotask(() => this.cleanupTempEdges());
+    }
+  }
+
+  selectMode(): void {
+    this.connectMode = false;
+    this.panMode = false;
+    this.cleanupTempEdges();
+    this.togglePanning();
+  }
+
+  togglePanMode(): void {
+    this.panMode = !this.panMode;
+    this.connectMode = false;
+    this.cleanupTempEdges();
+    this.togglePanning();
+  }
+
+  toggleConnectMode(): void {
+    this.connectMode = !this.connectMode;
+    this.panMode = false;
+    this.cleanupTempEdges();
+    this.togglePanning();
+  }
+
+  private togglePanning(): void {
+    if (!this.graph) {
       return;
     }
-    const zoom = Math.max(graph.zoom(), 0.1);
-    const translation = graph.translate();
-    const x = -translation.tx / zoom + 80;
-    const y = -translation.ty / zoom + 80;
-    this.store.addTable(x, y);
+    if (this.panMode) {
+      this.graph.enablePanning();
+    } else {
+      this.graph.disablePanning();
+    }
+  }
+
+  addTable(): void {
+    this.store.addTable(this.viewCenter().x, this.viewCenter().y);
+  }
+
+  addServiceGroup(): void {
+    const center = this.viewCenter();
+    this.store.addServiceGroup(center.x - 300, center.y - 150);
+  }
+
+  async addAnnotation(): Promise<void> {
+    const data: NameDialogData = {
+      title: 'Add annotation',
+      submitLabel: 'Add annotation',
+      nameLabel: 'Annotation text',
+      initialName: 'Architecture note',
+    };
+    const result = await firstValueFrom(
+      this.dialog.open(NameDialog, { data, width: '420px' }).afterClosed(),
+    ) as NameDialogResult | undefined;
+    if (result) {
+      const center = this.viewCenter(this.contextX, this.contextY);
+      this.store.addAnnotation(result.name, center.x, center.y);
+    }
   }
 
   async autoLayout(): Promise<void> {
+    await this.dagreLayout('LR');
+  }
+
+  async hierarchicalLayout(): Promise<void> {
+    await this.dagreLayout('TB');
+  }
+
+  groupByServiceLayout(): void {
+    const positions: Record<string, { x: number; y: number }> = {};
+    servicesOf(this.store.document()!).forEach((service, serviceIndex) => {
+      service.tableIds.forEach((tableId, tableIndex) => {
+        positions[tableId] = {
+          x: 80 + serviceIndex * 980 + (tableIndex % 3) * 320,
+          y: 180 + Math.floor(tableIndex / 3) * 330,
+        };
+      });
+    });
+    this.store.setLayout(positions);
+    this.fit();
+  }
+
+  compactLayout(): void {
+    const positions: Record<string, { x: number; y: number }> = {};
+    this.store.document()?.tables.forEach((table, index) => {
+      positions[table.id] = { x: 60 + (index % 5) * 290, y: 120 + Math.floor(index / 5) * 280 };
+    });
+    this.store.setLayout(positions);
+    this.fit();
+  }
+
+  resetLayout(): void {
+    const document = this.store.document();
+    if (!document) {
+      return;
+    }
+    const fresh = parseDsl(document.canvas.dslText ?? serializeDsl(document), { base: document })
+      .document;
+    this.store.execute('Reset layout', (current) => ({
+      ...current,
+      tables: current.tables.map((table) => {
+        const original = fresh.tables.find((item) => item.id === table.id);
+        return original ? { ...table, x: original.x, y: original.y } : table;
+      }),
+      canvas: { ...current.canvas, services: fresh.canvas.services ?? [] },
+    }));
+    this.fit();
+  }
+
+  private async dagreLayout(rankdir: 'LR' | 'TB'): Promise<void> {
     const document = this.store.document();
     if (!document || document.tables.length === 0) {
       return;
     }
     const layout = new DagreLayout({
       type: 'dagre',
-      rankdir: 'LR',
+      rankdir,
       nodesep: 60,
       ranksep: 120,
     });
-    const data = {
-      nodes: document.tables.map((table) => ({ id: table.id, size: [table.width, nodeHeight(table)] })),
+    await layout.execute({
+      nodes: document.tables.map((table) => ({
+        id: table.id,
+        size: [table.width, nodeHeight(table)],
+      })),
       edges: document.relationships.map((relationship) => ({
         id: relationship.id,
         source: relationship.sourceTableId,
         target: relationship.targetTableId,
       })),
-    };
-    await layout.execute(data);
+    });
     const positions: Record<string, { x: number; y: number }> = {};
     layout.forEachNode((node) => {
       positions[node.id] = { x: node.x, y: node.y };
     });
-    this.store.execute('Auto layout', (current) => setLayout(current, positions));
+    this.store.setLayout(positions);
     this.fit();
   }
 
   fit(): void {
     if (this.graph) {
       this.graph.zoomToFit({ padding: 40, maxScale: 1 });
+      this.updateZoomLabel();
       this.store.updateViewport({
         x: this.graph.translate().tx,
         y: this.graph.translate().ty,
         zoom: this.graph.zoom(),
       });
     }
+  }
+
+  async exportDiagram(format: 'PNG' | 'SVG' | 'PDF'): Promise<void> {
+    const graph = this.graph;
+    if (!graph) {
+      throw new Error('The diagram canvas is not ready');
+    }
+    const name = this.fileName();
+    if (format === 'SVG') {
+      const svg = await graph.toSVGAsync({ preserveDimensions: true, copyStyles: true });
+      this.downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `${name}.svg`);
+      return;
+    }
+    const dataUri = await graph.toPNGAsync({
+      preserveDimensions: true,
+      copyStyles: true,
+      backgroundColor: '#0d1117',
+      ratio: 2,
+    });
+    if (format === 'PNG') {
+      this.downloadDataUri(dataUri, `${name}.png`);
+      return;
+    }
+    const { jsPDF } = await import('jspdf');
+    const image = new Image();
+    image.src = dataUri;
+    await new Promise<void>((resolve) => {
+      if (image.complete) {
+        resolve();
+      } else {
+        image.onload = () => resolve();
+        image.onerror = () => resolve();
+      }
+    });
+    const width = image.naturalWidth || 1600;
+    const height = image.naturalHeight || 900;
+    const orientation = width >= height ? 'landscape' : 'portrait';
+    const pdf = new jsPDF({ orientation, unit: 'pt', format: [width, height] });
+    pdf.addImage(dataUri, 'PNG', 0, 0, width, height);
+    pdf.save(`${name}.pdf`);
+  }
+
+  private fileName(): string {
+    return (this.store.document()?.name ?? 'diagram')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '') || 'diagram';
+  }
+
+  private downloadBlob(blob: Blob, fileName: string): void {
+    const url = URL.createObjectURL(blob);
+    const anchor = globalThis.document.createElement('a');
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  private downloadDataUri(dataUri: string, fileName: string): void {
+    const anchor = globalThis.document.createElement('a');
+    anchor.href = dataUri;
+    anchor.download = fileName;
+    anchor.click();
+  }
+
+  zoomIn(): void {
+    this.graph?.zoom(1.15);
+    this.updateZoomLabel();
+    this.captureViewport();
+  }
+
+  zoomOut(): void {
+    this.graph?.zoom(0.87);
+    this.updateZoomLabel();
+    this.captureViewport();
   }
 
   refreshCanvas(): void {
@@ -310,42 +662,17 @@ export class DiagramCanvas implements OnDestroy {
       return;
     }
     this.cleanupStrayEdges(graph, document);
-    this.lastSignature = '';
-    this.reconcile(document, this.ui.relationshipVisibility(), this.store.selection());
-  }
-
-  private cleanupTempEdges(): void {
-    const graph = this.graph;
-    if (!graph) {
-      return;
-    }
-    for (const edgeId of [...this.tempEdgeIds]) {
-      graph.getCellById(edgeId)?.remove();
-      this.tempEdgeIds.delete(edgeId);
-    }
-  }
-
-  private cleanupStrayEdges(graph: Graph, document: DiagramDocumentDto): void {
-    this.cleanupTempEdges();
-    const validIds = new Set(document.relationships.map((relationship) => relationship.id));
-    for (const edge of [...graph.getEdges()]) {
-      if (!validIds.has(edge.id)) {
-        edge.remove();
-      }
-    }
-  }
-
-  private resizeGraph(): void {
-    const graph = this.graph;
-    if (!graph) {
-      return;
-    }
-    const host = this.host.nativeElement;
-    const width = host.clientWidth;
-    const height = host.clientHeight;
-    if (width > 0 && height > 0) {
-      graph.resize(width, height);
-    }
+    this.lastStructureSignature = '';
+    this.lastNodeDataSignature = '';
+    this.reconcile(
+      document,
+      this.ui.relationshipVisibility(),
+      this.store.selection(),
+      this.store.multiSelection(),
+      this.hovered(),
+      this.ui.hiddenServiceIds(),
+      this.ui.searchQuery(),
+    );
   }
 
   deleteSelected(): void {
@@ -357,25 +684,54 @@ export class DiagramCanvas implements OnDestroy {
       this.store.deleteTable(selection.id);
     } else if (selection.kind === 'column') {
       this.store.deleteColumn(selection.tableId, selection.id);
+    } else if (selection.kind === 'service') {
+      this.store.deleteServiceGroup(selection.id);
+    } else if (selection.kind === 'annotation') {
+      this.store.deleteAnnotation(selection.id);
     } else {
       this.store.deleteRelationship(selection.id);
     }
+  }
+
+  private viewCenter(clientX?: number, clientY?: number): { x: number; y: number } {
+    const graph = this.graph;
+    if (!graph) {
+      return { x: 80, y: 80 };
+    }
+    if (clientX !== undefined && clientY !== undefined) {
+      const point = graph.clientToLocal(clientX, clientY);
+      return { x: point.x, y: point.y };
+    }
+    const host = this.host.nativeElement;
+    const point = graph.clientToLocal(
+      host.getBoundingClientRect().left + host.clientWidth / 2,
+      host.getBoundingClientRect().top + host.clientHeight / 2,
+    );
+    return { x: point.x, y: point.y };
   }
 
   private initialize(): void {
     if (this.graph) {
       return;
     }
+    const angularInjector = Injector.create({
+      providers: [{ provide: ViewContainerRef, useValue: this.viewContainerRef }],
+      parent: this.injector,
+    });
     register({
       shape: TABLE_SHAPE,
-      injector: Injector.create({
-        providers: [{ provide: ViewContainerRef, useValue: this.viewContainerRef }],
-        parent: this.injector,
-      }),
+      injector: angularInjector,
       content: TableNode,
       width: 260,
       height: 60,
       ports: { groups: PORT_GROUPS, items: [] },
+    });
+    register({
+      shape: SERVICE_SHAPE,
+      injector: angularInjector,
+      content: ServiceNode,
+      width: 600,
+      height: 320,
     });
 
     const graph: Graph = new Graph({
@@ -383,7 +739,7 @@ export class DiagramCanvas implements OnDestroy {
       width: this.host.nativeElement.clientWidth || 900,
       height: this.host.nativeElement.clientHeight || 600,
       background: { color: 'transparent' },
-      grid: { visible: true, type: 'dot', args: { color: '#d5dce9', thickness: 1 } },
+      grid: { visible: true, type: 'dot', args: { color: '#30363d', thickness: 1 } },
       interacting: { nodeMovable: true, edgeMovable: true },
       connecting: {
         snap: { radius: 24 },
@@ -418,7 +774,7 @@ export class DiagramCanvas implements OnDestroy {
               cell: args.sourceCell.id,
               port: args.sourceMagnet.getAttribute('port') ?? undefined,
             },
-            attrs: { line: { stroke: '#3f51b5', strokeWidth: 2 } },
+            attrs: { line: { stroke: '#58a6ff', strokeWidth: 2 } },
             zIndex: 1,
           });
           this.tempEdgeIds.add(edge.id);
@@ -427,43 +783,105 @@ export class DiagramCanvas implements OnDestroy {
       },
     });
     this.graph = graph;
+    graph.use(new X6Export());
+    graph.disablePanning();
 
-    // X6 3.x's official plugin packages are unusable (3.0.0 ships no JS and
-    // 2.x peers target X6 2.x). Core events provide the required behaviour:
-    // store-backed selection, 10px snapping, wheel pan/zoom and keyboard edits.
+    if (this.minimapHost?.nativeElement) {
+      this.minimap = new MiniMap({
+        container: this.minimapHost.nativeElement,
+        width: 188,
+        height: 118,
+        padding: 8,
+      });
+      graph.use(this.minimap);
+    }
+
     graph.on('node:moved', ({ node }: { node: X6Node }) => {
       if (this.suppressGraphEvents) {
         return;
       }
+      const data = node.getData<{ serviceId?: string; annotationId?: string }>();
       const position = node.position();
       const x = Math.round(position.x / 10) * 10;
       const y = Math.round(position.y / 10) * 10;
       if (x !== position.x || y !== position.y) {
         node.position(x, y);
       }
-      this.store.moveTable(node.id, x, y);
+      if (data.serviceId) {
+        this.store.moveServiceGroup(data.serviceId, x, y);
+      } else if (!data.annotationId) {
+        this.store.moveTable(node.id, x, y);
+      }
     });
-    graph.on('node:click', ({ node }: { node: X6Node }) => {
+    graph.on('node:click', ({ node, e }: { node: X6Node; e: MouseEvent }) => {
       this.blurActiveField();
-      this.store.select({ kind: 'table', id: node.id });
+      const data = node.getData<{ serviceId?: string; annotationId?: string }>();
+      const selection: DiagramSelection = data.serviceId
+        ? { kind: 'service', id: data.serviceId }
+        : data.annotationId
+          ? { kind: 'annotation', id: data.annotationId }
+          : { kind: 'table', id: node.id };
+      if (e.shiftKey) {
+        this.store.toggleSelection(selection);
+      } else {
+        this.store.select(selection);
+      }
+    });
+    graph.on('node:dblclick', ({ node }: { node: X6Node }) => {
+      const data = node.getData<{ serviceId?: string }>();
+      this.store.focus(
+        data.serviceId ? { kind: 'service', id: data.serviceId } : { kind: 'table', id: node.id },
+      );
     });
     graph.on('edge:click', ({ edge }: { edge: X6Edge }) => {
       this.blurActiveField();
       this.store.select({ kind: 'relationship', id: edge.id });
     });
+    graph.on('edge:dblclick', ({ edge }: { edge: X6Edge }) => {
+      this.store.focus({ kind: 'relationship', id: edge.id });
+    });
     graph.on('blank:click', () => {
       this.blurActiveField();
       this.store.select(null);
     });
-    graph.on('edge:connected', ({ edge }: { edge: X6Edge }) => this.onEdgeConnected(edge));
-    // X6 delegates a port drag's mouseup to the source node view, not to the
-    // target under the pointer. Clean up after every possible mouseup target so
-    // cancelled/invalid connections never leave a visible temporary edge.
+    graph.on('node:mouseenter', ({ node }: { node: X6Node }) => this.hovered.set(node.id));
+    graph.on('node:mouseleave', () => this.hovered.set(null));
+    graph.on('edge:mouseenter', ({ edge }: { edge: X6Edge }) => this.hovered.set(edge.id));
+    graph.on('edge:mouseleave', () => this.hovered.set(null));
+    graph.on('node:contextmenu', ({ node, e }: { node: X6Node; e: MouseEvent }) => {
+      e.preventDefault();
+      const data = node.getData<{ serviceId?: string; annotationId?: string }>();
+      const selection: DiagramSelection = data.serviceId
+        ? { kind: 'service', id: data.serviceId }
+        : data.annotationId
+          ? { kind: 'annotation', id: data.annotationId }
+          : { kind: 'table', id: node.id };
+      this.contextSelection.set(selection);
+      this.store.select(selection);
+      this.openContextMenu(e);
+    });
+    graph.on('edge:contextmenu', ({ edge, e }: { edge: X6Edge; e: MouseEvent }) => {
+      e.preventDefault();
+      this.contextSelection.set({ kind: 'relationship', id: edge.id });
+      this.store.select({ kind: 'relationship', id: edge.id });
+      this.openContextMenu(e);
+    });
+    graph.on('blank:contextmenu', ({ e }: { e: MouseEvent }) => {
+      e.preventDefault();
+      this.contextSelection.set(null);
+      this.store.select(null);
+      this.openContextMenu(e);
+    });
+    graph.on(
+      'edge:connected',
+      ({ edge, isNew }: { edge: X6Edge; isNew: boolean }) => this.onEdgeConnected({ edge, isNew }),
+    );
+
     const cleanupAfterDrag = (): void => {
       queueMicrotask(() => {
-        const document = this.store.document();
-        if (document) {
-          this.cleanupStrayEdges(graph, document);
+        const current = this.store.document();
+        if (current) {
+          this.cleanupStrayEdges(graph, current);
         }
       });
     };
@@ -473,20 +891,62 @@ export class DiagramCanvas implements OnDestroy {
     graph.on('edge:removed', ({ edge }: { edge: X6Edge }) => {
       this.tempEdgeIds.delete(edge.id);
     });
-    graph.on('scale', () => this.captureViewport());
+    graph.on('scale', () => {
+      this.updateZoomLabel();
+      this.captureViewport();
+    });
     graph.on('translate', () => this.captureViewport());
 
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.resizeGraph());
       this.resizeObserver.observe(this.host.nativeElement);
     }
-    // Ensure the graph fills the host once layout is fully settled.
     requestAnimationFrame(() => this.resizeGraph());
 
     const document = this.store.document();
     if (document) {
-      this.lastSignature = '';
-      this.reconcile(document, this.ui.relationshipVisibility(), this.store.selection());
+      this.lastStructureSignature = '';
+      this.lastNodeDataSignature = '';
+      this.reconcile(
+        document,
+        this.ui.relationshipVisibility(),
+        this.store.selection(),
+        this.store.multiSelection(),
+        this.hovered(),
+        this.ui.hiddenServiceIds(),
+        this.ui.searchQuery(),
+      );
+    }
+  }
+
+  private openContextMenu(event?: MouseEvent): void {
+    if (!event || !this.contextAnchor?.nativeElement || !this.contextMenuTrigger) {
+      return;
+    }
+    const root = this.host.nativeElement.getBoundingClientRect();
+    this.contextX = event.clientX - root.left;
+    this.contextY = event.clientY - root.top;
+    queueMicrotask(() => this.contextMenuTrigger?.openMenu());
+  }
+
+  contextAction(action: string): void {
+    const selection = this.contextSelection();
+    if (action === 'table') {
+      const point = this.viewCenter(this.contextX, this.contextY);
+      this.store.addTable(point.x, point.y);
+    } else if (action === 'service') {
+      const point = this.viewCenter(this.contextX, this.contextY);
+      this.store.addServiceGroup(point.x - 300, point.y - 150);
+    } else if (action === 'annotation') {
+      void this.addAnnotation();
+    } else if (action === 'focus' && selection) {
+      this.store.focus(selection);
+    } else if (action === 'collapse' && selection?.kind === 'service') {
+      this.store.toggleServiceGroup(selection.id);
+    } else if (action === 'visibility' && selection?.kind === 'service') {
+      this.ui.toggleServiceVisibility(selection.id);
+    } else if (action === 'delete') {
+      this.deleteSelected();
     }
   }
 
@@ -514,46 +974,111 @@ export class DiagramCanvas implements OnDestroy {
     }
     const source = document.tables.find((table) => table.id === args.sourceCell?.id);
     const target = document.tables.find((table) => table.id === args.targetCell?.id);
-    return (
-      !!source &&
-      !!target &&
-      source.columns.some((column) => column.id === sourceColumnId) &&
-      target.columns.some((column) => column.id === targetColumnId)
-    );
+    if (
+      !source ||
+      !target ||
+      !source.columns.some((column) => column.id === sourceColumnId) ||
+      !target.columns.some((column) => column.id === targetColumnId)
+    ) {
+      return false;
+    }
+    return !isDuplicateConnection(document, source.id, sourceColumnId, target.id, targetColumnId);
   }
 
-  private onEdgeConnected(edge: X6Edge): void {
+  private onEdgeConnected({ edge, isNew }: { edge: X6Edge; isNew: boolean }): void {
+    const graph = this.graph;
+    const document = this.store.document();
+    if (!graph || !document) {
+      return;
+    }
     const sourceTableId = edge.getSourceCellId();
     const targetTableId = edge.getTargetCellId();
     const sourceColumnId = columnFromPort(edge.getSourcePortId(), 'out-');
     const targetColumnId = columnFromPort(edge.getTargetPortId(), 'in-');
-    this.tempEdgeIds.delete(edge.id);
-    edge.remove();
-    if (!sourceTableId || !targetTableId || !sourceColumnId || !targetColumnId) {
+    const valid =
+      !!sourceTableId &&
+      !!targetTableId &&
+      sourceTableId !== targetTableId &&
+      !!sourceColumnId &&
+      !!targetColumnId;
+
+    // A new edge only exists while the user is drawing a connection. Never
+    // treat a reconnected canonical edge as a second relationship.
+    if (this.tempEdgeIds.has(edge.id)) {
+      this.tempEdgeIds.delete(edge.id);
+      edge.remove();
+      if (valid && isNew) {
+        this.store.addRelationship(
+          newRelationship(sourceTableId!, sourceColumnId!, targetTableId!, targetColumnId!),
+        );
+      }
       return;
     }
-    this.store.addRelationship(
-      newRelationship(sourceTableId, sourceColumnId, targetTableId, targetColumnId),
-    );
+
+    const current = document.relationships.find((relationship) => relationship.id === edge.id);
+    if (!current) {
+      edge.remove();
+      return;
+    }
+    if (
+      !valid ||
+      isDuplicateConnection(
+        document,
+        sourceTableId!,
+        sourceColumnId!,
+        targetTableId!,
+        targetColumnId!,
+        current.kind,
+        current.id,
+      )
+    ) {
+      this.restoreEdgeFromCanonical(graph, current.id);
+      return;
+    }
+    // Reconnecting an existing endpoint edits the one canonical relationship;
+    // it does not create a new id or a second edge.
+    this.store.updateRelationship(current.id, {
+      sourceTableId: sourceTableId!,
+      sourceColumnId: sourceColumnId!,
+      targetTableId: targetTableId!,
+      targetColumnId: targetColumnId!,
+    });
   }
 
   private reconcile(
     document: DiagramDocumentDto,
-    visibility: 'DATABASE_ONLY' | 'APPLICATION_ONLY' | 'ALL',
+    visibility: RelationshipVisibility,
     selection: DiagramSelection | null,
+    multiSelection: string[],
+    hovered: string | null,
+    hiddenServices: string[],
+    query: string,
   ): void {
     const graph = this.graph;
     if (!graph) {
       return;
     }
-    const signature = JSON.stringify({
+    const services = document.canvas.services ?? [];
+    const tableMeta = document.canvas.tableMeta ?? {};
+    const documentChanged = document.id !== this.lastDocumentId;
+    if (documentChanged) {
+      // A different document must not inherit cached signatures or ports.
+      this.cleanupTempEdges();
+      this.lastStructureSignature = '';
+      this.lastEdgeSignature = '';
+      this.lastPositionsSignature = '';
+      this.lastNodeDataSignature = '';
+      this.lastPortSignatures.clear();
+    }
+
+    // Positions, relationships and relationship metadata are deliberately excluded.
+    // X6 moves endpoints itself, edges are reconciled in place, and labels are part
+    // of the edge projection below. Only node/port structure belongs here.
+    const structure = JSON.stringify({
       tables: document.tables.map((table) => ({
         id: table.id,
         name: table.name,
-        x: table.x,
-        y: table.y,
         width: table.width,
-        height: nodeHeight(table),
         columns: table.columns.map((column) => ({
           id: column.id,
           name: column.name,
@@ -561,25 +1086,102 @@ export class DiagramCanvas implements OnDestroy {
           primaryKey: column.primaryKey,
         })),
       })),
-      relationships: document.relationships,
+      // Service bounds change whenever a member table moves; only semantic
+      // service fields belong in the structural signature.
+      services: services.map((service) => ({
+        id: service.id,
+        name: service.name,
+        color: service.color,
+        icon: service.icon,
+        collapsed: service.collapsed,
+        metadata: service.metadata,
+        tableIds: service.tableIds,
+      })),
+      tableMeta,
+      columnMeta: document.canvas.columnMeta ?? {},
+      annotations: document.canvas.annotations ?? [],
       visibility,
+      hiddenServices,
     });
-    const selectionKey = JSON.stringify(selection ?? null);
+    // Non-structural column metadata changes (flags, defaults, comments, type
+    // args, order) only need fresh TableNode inputs, not a cell rebuild.
+    const nodeData = JSON.stringify({
+      tables: document.tables.map((table) => ({
+        id: table.id,
+        description: table.description,
+        height: table.height,
+        fillColor: table.fillColor,
+        columns: table.columns.map((column) => ({
+          id: column.id,
+          dataType: column.dataType,
+          typeArgs: column.typeArgs,
+          ordinal: column.ordinal,
+          primaryKey: column.primaryKey,
+          nullable: column.nullable,
+          unique: column.unique,
+          identity: column.identity,
+          defaultValue: column.defaultValue,
+          comment: column.comment,
+        })),
+      })),
+      tableMeta,
+      columnMeta: document.canvas.columnMeta ?? {},
+    });
+    const positions = JSON.stringify({
+      tables: document.tables.map((table) => [table.id, table.x, table.y]),
+      services: services.map((service) => [
+        service.id,
+        service.x,
+        service.y,
+        service.width,
+        service.height,
+      ]),
+      annotations: (document.canvas.annotations ?? []).map((annotation) => [
+        annotation.id,
+        annotation.x,
+        annotation.y,
+      ]),
+    });
+    const specs = relationshipEdgeSpecs(document, visibility, hiddenServices);
+    const edgesKey = edgeSignature(specs);
+    const highlightKey = JSON.stringify({ selection, multiSelection, hovered, query });
+    const structureChanged = documentChanged || structure !== this.lastStructureSignature;
+    const nodeDataChanged = nodeData !== this.lastNodeDataSignature;
+    const edgesChanged = edgesKey !== this.lastEdgeSignature;
 
     this.suppressGraphEvents = true;
     try {
-      if (signature !== this.lastSignature) {
+      if (structureChanged) {
         this.cleanupTempEdges();
-        this.rebuildCells(graph, document, visibility, selection);
-        this.lastSignature = signature;
-      } else if (selectionKey !== this.lastSelectionKey) {
-        this.updateNodeSelection(graph, document, selection);
+        this.rebuildCells(graph, document, specs, hiddenServices);
+        this.lastStructureSignature = structure;
+        this.lastEdgeSignature = edgesKey;
+        this.lastPositionsSignature = positions;
+      } else {
+        if (edgesChanged) {
+          this.cleanupTempEdges();
+          this.reconcileEdges(graph, specs);
+          this.lastEdgeSignature = edgesKey;
+        }
+        if (positions !== this.lastPositionsSignature) {
+          this.updatePositions(graph, document, hiddenServices);
+          this.lastPositionsSignature = positions;
+        }
       }
-      if (document.id !== this.lastDocumentId) {
+      if (
+        highlightKey !== this.lastHighlightKey ||
+        structureChanged ||
+        edgesChanged ||
+        nodeDataChanged
+      ) {
+        this.updateHighlights(graph, document, selection, multiSelection, hovered, query);
+      }
+      if (documentChanged) {
         this.applyViewport(graph, document.canvas.viewport);
         this.lastDocumentId = document.id;
       }
-      this.lastSelectionKey = selectionKey;
+      this.lastHighlightKey = highlightKey;
+      this.lastNodeDataSignature = nodeData;
     } finally {
       this.suppressGraphEvents = false;
     }
@@ -588,22 +1190,83 @@ export class DiagramCanvas implements OnDestroy {
   private rebuildCells(
     graph: Graph,
     document: DiagramDocumentDto,
-    visibility: 'DATABASE_ONLY' | 'APPLICATION_ONLY' | 'ALL',
-    selection: DiagramSelection | null,
+    specs: RelationshipEdgeSpec[],
+    hiddenServices: string[],
   ): void {
-    const visibleRelationships = document.relationships.filter((relationship) =>
-      visibility === 'ALL' ? true : relationship.kind === (visibility === 'DATABASE_ONLY' ? 'DATABASE' : 'APPLICATION'),
-    );
-    const tableIds = new Set(document.tables.map((table) => table.id));
-    const edgeIds = new Set(visibleRelationships.map((relationship) => relationship.id));
+    const services = servicesOf(document);
+    const hidden = new Set(hiddenServices);
+    const tableMeta = document.canvas.tableMeta ?? {};
+    const serviceOfTable = (tableId: string, fallback: string | null = null): string | null =>
+      tableMeta[tableId]?.serviceId ?? fallback;
+    const visibleTables = document.tables.filter((table) => {
+      const serviceId = serviceOfTable(table.id, table.serviceId ?? null);
+      return !serviceId || !hidden.has(serviceId);
+    });
+    const visibleTableIds = new Set(visibleTables.map((table) => table.id));
+    const annotations = document.canvas.annotations ?? [];
+    const validIds = new Set<string>([
+      ...visibleTableIds,
+      ...specs.map((spec) => spec.id),
+      ...services.filter((service) => !hidden.has(service.id)).map((service) => service.id),
+      ...annotations.map((annotation) => annotation.id),
+    ]);
 
     for (const cell of [...graph.getCells()]) {
-      if (!tableIds.has(cell.id) && !edgeIds.has(cell.id)) {
+      if (!validIds.has(cell.id)) {
         cell.remove();
+        if (cell.isNode()) {
+          this.lastPortSignatures.delete(cell.id);
+        }
       }
     }
 
-    for (const table of document.tables) {
+    const serviceNameById = new Map(services.map((service) => [service.id, service.name]));
+    const columnMeta = document.canvas.columnMeta ?? {};
+
+    for (const service of services) {
+      if (hidden.has(service.id)) {
+        continue;
+      }
+      const data = {
+        serviceId: service.id,
+        ngArguments: { service, selected: false },
+      };
+      const cell = graph.getCellById(service.id);
+      if (!cell) {
+        graph.addNode({
+          id: service.id,
+          shape: SERVICE_SHAPE,
+          x: service.x,
+          y: service.y,
+          width: service.width,
+          height: service.height,
+          zIndex: 0,
+          data,
+        });
+      } else {
+        const node = cell as X6Node;
+        node.position(service.x, service.y);
+        node.size(service.width, service.height);
+        node.setData(data);
+      }
+    }
+
+    for (const table of visibleTables) {
+      const meta = tableMeta[table.id] ?? null;
+      const serviceId = serviceOfTable(table.id, table.serviceId ?? null);
+      const data = {
+        tableId: table.id,
+        ngArguments: {
+          table,
+          selected: false,
+          meta,
+          columnMeta,
+          highlightedColumns: [],
+          matched: false,
+          related: false,
+          serviceName: serviceId ? serviceNameById.get(serviceId) ?? null : null,
+        },
+      };
       const existing = graph.getCellById(table.id);
       if (!existing) {
         graph.addNode({
@@ -614,12 +1277,10 @@ export class DiagramCanvas implements OnDestroy {
           width: table.width,
           height: nodeHeight(table),
           zIndex: 2,
-          data: {
-            tableId: table.id,
-            ngArguments: { table, selected: selection?.id === table.id },
-          },
+          data,
           ports: { groups: PORT_GROUPS, items: portItems(table) },
         });
+        this.lastPortSignatures.set(table.id, portSignature(table));
         continue;
       }
       const node = existing as X6Node;
@@ -629,79 +1290,325 @@ export class DiagramCanvas implements OnDestroy {
       if (node.size().width !== table.width || node.size().height !== nodeHeight(table)) {
         node.size(table.width, nodeHeight(table));
       }
-      // Do not pass { silent: true }: x6-angular-shape listens for change:data to
-      // push new ngArguments into the Angular component inputs.
-      node.setData({ tableId: table.id, ngArguments: { table, selected: selection?.id === table.id } });
-      const existingPorts = node.getPorts().map((port) => port.id).filter(Boolean) as string[];
-      if (existingPorts.length > 0) {
-        node.removePorts(existingPorts);
+      node.setData(data);
+      // Only touch ports when columns/width actually changed. Removing ports on a
+      // plain table move detaches in-flight edges and produces ghost paths.
+      const signature = portSignature(table);
+      if (this.lastPortSignatures.get(table.id) !== signature) {
+        const existingPorts = node.getPorts().map((port) => port.id).filter(Boolean) as string[];
+        if (existingPorts.length > 0) {
+          node.removePorts(existingPorts);
+        }
+        node.addPorts(portItems(table));
+        this.lastPortSignatures.set(table.id, signature);
       }
-      node.addPorts(portItems(table));
     }
 
-    for (const relationship of visibleRelationships) {
-      const existing = graph.getCellById(relationship.id);
+    for (const annotation of annotations) {
+      const existing = graph.getCellById(annotation.id);
       if (existing) {
         existing.remove();
       }
+      graph.addNode({
+        id: annotation.id,
+        shape: 'rect',
+        x: annotation.x,
+        y: annotation.y,
+        width: 220,
+        height: 54,
+        zIndex: 3,
+        movable: false,
+        attrs: {
+          body: {
+            fill: '#1c2128',
+            stroke: '#f0b429',
+            strokeWidth: 1,
+            rx: 8,
+            ry: 8,
+          },
+          label: {
+            text: annotation.text,
+            fill: '#f0f6fc',
+            fontSize: 11,
+            textWrap: { width: 200, ellipsis: true },
+          },
+        },
+        data: { annotationId: annotation.id },
+      });
+    }
+
+    this.reconcileEdges(graph, specs);
+  }
+
+  /** Position-only updates leave ports and edges untouched; X6 moves endpoints itself. */
+  private updatePositions(
+    graph: Graph,
+    document: DiagramDocumentDto,
+    hiddenServices: string[],
+  ): void {
+    const hidden = new Set(hiddenServices);
+    const tableMeta = document.canvas.tableMeta ?? {};
+    for (const table of document.tables) {
+      const serviceId = tableMeta[table.id]?.serviceId ?? table.serviceId ?? null;
+      if (serviceId && hidden.has(serviceId)) {
+        continue;
+      }
+      const cell = graph.getCellById(table.id);
+      if (cell?.isNode() && (cell.position().x !== table.x || cell.position().y !== table.y)) {
+        cell.position(table.x, table.y);
+      }
+    }
+    for (const service of servicesOf(document)) {
+      if (hidden.has(service.id)) {
+        continue;
+      }
+      const cell = graph.getCellById(service.id);
+      if (!cell?.isNode()) {
+        continue;
+      }
+      if (cell.position().x !== service.x || cell.position().y !== service.y) {
+        cell.position(service.x, service.y);
+      }
+      if (cell.size().width !== service.width || cell.size().height !== service.height) {
+        cell.size(service.width, service.height);
+      }
+    }
+    for (const annotation of document.canvas.annotations ?? []) {
+      const cell = graph.getCellById(annotation.id);
+      if (
+        cell?.isNode() &&
+        (cell.position().x !== annotation.x || cell.position().y !== annotation.y)
+      ) {
+        cell.position(annotation.x, annotation.y);
+      }
+    }
+  }
+
+  /**
+   * Edges are mutated in place with their canonical ID. Endpoints are only changed
+   * when the DSL/canonical relationship itself changes — never on table movement.
+   */
+  private reconcileEdges(graph: Graph, specs: RelationshipEdgeSpec[]): void {
+    const desired = new Map(specs.map((spec) => [spec.id, spec]));
+    for (const edge of [...graph.getEdges()]) {
+      if (!desired.has(edge.id) && !this.tempEdgeIds.has(edge.id)) {
+        edge.remove();
+      }
+    }
+    for (const spec of specs) {
+      const existing = graph.getCellById(spec.id);
+      if (existing?.isEdge()) {
+        this.applyEdgeSpec(existing as X6Edge, spec);
+        continue;
+      }
       graph.addEdge({
-        id: relationship.id,
+        id: spec.id,
         shape: 'edge',
-        source: { cell: relationship.sourceTableId, port: `out-${relationship.sourceColumnId}` },
-        target: { cell: relationship.targetTableId, port: `in-${relationship.targetColumnId}` },
+        source: { cell: spec.sourceTableId, port: `out-${spec.sourceColumnId}` },
+        target: { cell: spec.targetTableId, port: `in-${spec.targetColumnId}` },
         router: { name: 'manhattan', args: { padding: 20 } },
         connector: { name: 'rounded', args: { radius: 8 } },
         zIndex: 1,
-        attrs: {
-          line: {
-            stroke: edgeColor(relationship),
-            strokeWidth: 2,
-            strokeDasharray: relationship.kind === 'APPLICATION' ? '6 5' : undefined,
-            targetMarker: { name: 'block', args: { width: 9, height: 9 } },
-            cursor: 'pointer',
-          },
-        },
-        labels: [
-          {
-            attrs: {
-              text: {
-                text: relationship.name || relationship.cardinality.replaceAll('_', ' ').toLowerCase(),
-                fill: edgeColor(relationship),
-                fontSize: 11,
-                fontWeight: 600,
-              },
-              rect: { fill: '#ffffff', stroke: edgeColor(relationship), rx: 4, ry: 4 },
-            },
-          },
-        ],
+        attrs: { line: this.edgeLineAttrs(spec) },
+        labels: this.edgeLabels(spec),
       });
     }
   }
 
-  private updateNodeSelection(
+  /** Restores an edge after a rejected or invalid endpoint drag. */
+  private restoreEdgeFromCanonical(graph: Graph, relationshipId: string): void {
+    const document = this.store.document();
+    if (!document) {
+      return;
+    }
+    const spec = relationshipEdgeSpecs(
+      document,
+      this.ui.relationshipVisibility(),
+      this.ui.hiddenServiceIds(),
+    ).find((candidate) => candidate.id === relationshipId);
+    const edge = graph.getCellById(relationshipId);
+    if (!spec || !edge?.isEdge()) {
+      edge?.remove();
+      return;
+    }
+    this.applyEdgeSpec(edge as X6Edge, spec);
+  }
+
+  private applyEdgeSpec(edge: X6Edge, spec: RelationshipEdgeSpec): void {
+    const source = { cell: spec.sourceTableId, port: `out-${spec.sourceColumnId}` };
+    const target = { cell: spec.targetTableId, port: `in-${spec.targetColumnId}` };
+    const currentSource = edge.getSource() as { cell?: string; port?: string };
+    const currentTarget = edge.getTarget() as { cell?: string; port?: string };
+    if (currentSource.cell !== source.cell || currentSource.port !== source.port) {
+      edge.setSource(source);
+    }
+    if (currentTarget.cell !== target.cell || currentTarget.port !== target.port) {
+      edge.setTarget(target);
+    }
+    edge.setAttrs({ line: this.edgeLineAttrs(spec) });
+    edge.setLabels(this.edgeLabels(spec));
+  }
+
+  private edgeLineAttrs(spec: RelationshipEdgeSpec) {
+    return {
+      stroke: spec.color,
+      strokeWidth: 2,
+      strokeDasharray: spec.kind === 'APPLICATION' ? '6 5' : undefined,
+      targetMarker: { name: 'block', args: { width: 9, height: 9 } },
+      cursor: 'pointer',
+    };
+  }
+
+  private edgeLabels(spec: RelationshipEdgeSpec) {
+    return [
+      {
+        attrs: {
+          text: {
+            text: spec.label,
+            fill: spec.color,
+            fontSize: 10,
+            fontWeight: 600,
+          },
+          rect: { fill: '#161b22', stroke: spec.color, rx: 4, ry: 4 },
+        },
+      },
+    ];
+  }
+
+  private updateHighlights(
     graph: Graph,
     document: DiagramDocumentDto,
     selection: DiagramSelection | null,
+    multiSelection: string[],
+    hovered: string | null,
+    query: string,
   ): void {
+    const focusedRelationship =
+      (selection?.kind === 'relationship'
+        ? document.relationships.find((item) => item.id === selection.id)
+        : null) ??
+      (hovered
+        ? document.relationships.find((item) => item.id === hovered) ?? null
+        : null);
+    const focusedTableId =
+      selection?.kind === 'table'
+        ? selection.id
+        : selection?.kind === 'column'
+          ? selection.tableId
+          : hovered && document.tables.some((table) => table.id === hovered)
+            ? hovered
+            : null;
+    const relatedTables = new Set<string>();
+    const highlightedColumns = new Set<string>();
+    if (focusedRelationship) {
+      relatedTables.add(focusedRelationship.sourceTableId);
+      relatedTables.add(focusedRelationship.targetTableId);
+      highlightedColumns.add(focusedRelationship.sourceColumnId);
+      highlightedColumns.add(focusedRelationship.targetColumnId);
+    }
+    if (focusedTableId) {
+      relatedTables.add(focusedTableId);
+      for (const item of document.relationships) {
+        if (item.sourceTableId === focusedTableId || item.targetTableId === focusedTableId) {
+          highlightedColumns.add(item.sourceColumnId);
+          highlightedColumns.add(item.targetColumnId);
+        }
+      }
+    }
+
+    const columnMeta = document.canvas.columnMeta ?? {};
+    const tableMeta = document.canvas.tableMeta ?? {};
+    const services = servicesOf(document);
+    const serviceNameById = new Map(services.map((service) => [service.id, service.name]));
+
     for (const table of document.tables) {
       const cell = graph.getCellById(table.id);
       if (!cell || !cell.isNode()) {
         continue;
       }
-      const data = cell.getData<{ tableId: string; ngArguments: Record<string, unknown> }>();
-      const selected = selection?.id === table.id;
-      if (data.ngArguments['selected'] !== selected) {
-        cell.setData({
-          ...data,
-          ngArguments: { ...data.ngArguments, table, selected },
-        });
+      const selected =
+        selection?.id === table.id ||
+        multiSelection.includes(table.id) ||
+        (selection?.kind === 'column' && selection.tableId === table.id);
+      const data = cell.getData<{ ngArguments: Record<string, unknown> }>();
+      cell.setData({
+        ...data,
+        ngArguments: {
+          table,
+          selected,
+          meta: tableMeta[table.id] ?? null,
+          columnMeta,
+          highlightedColumns: [...highlightedColumns],
+          matched: matches(table, query),
+          related: relatedTables.has(table.id),
+          serviceName: tableMeta[table.id]?.serviceId
+            ? serviceNameById.get(tableMeta[table.id].serviceId!) ?? null
+            : null,
+        },
+      });
+    }
+    for (const service of services) {
+      const cell = graph.getCellById(service.id);
+      if (!cell || !cell.isNode()) {
+        continue;
       }
+      const data = cell.getData<{ ngArguments: Record<string, unknown>; serviceId: string }>();
+      cell.setData({
+        ...data,
+        ngArguments: {
+          ...data.ngArguments,
+          service,
+          selected: selection?.kind === 'service' && selection.id === service.id,
+        },
+      });
+    }
+    for (const relationship of document.relationships) {
+      const edge = graph.getCellById(relationship.id);
+      if (!edge || !edge.isEdge()) {
+        continue;
+      }
+      const highlighted =
+        (focusedRelationship?.id === relationship.id) ||
+        (focusedTableId !== null &&
+          (relationship.sourceTableId === focusedTableId ||
+            relationship.targetTableId === focusedTableId));
+      const warning = document.canvas.relationshipMeta?.[relationship.id]?.warning ?? null;
+      (edge as X6Edge).setAttrs({
+        line: {
+          stroke: relationshipColor(relationship),
+          strokeWidth: highlighted ? 3.5 : 2,
+          strokeDasharray: relationship.kind === 'APPLICATION' ? '6 5' : undefined,
+          targetMarker: { name: 'block', args: { width: 9, height: 9 } },
+          cursor: 'pointer',
+          opacity: focusedRelationship && !highlighted ? 0.55 : 1,
+        },
+      });
+      (edge as X6Edge).setLabels([
+        {
+          attrs: {
+            text: {
+              text: relationshipLabel(relationship, warning),
+              fill: relationshipColor(relationship),
+              fontSize: 10,
+              fontWeight: 600,
+            },
+            rect: { fill: '#161b22', stroke: relationshipColor(relationship), rx: 4, ry: 4 },
+          },
+        },
+      ]);
     }
   }
 
   private applyViewport(graph: Graph, viewport: ViewportDto): void {
     graph.zoomTo(viewport.zoom || 1);
     graph.translate(viewport.x || 0, viewport.y || 0);
+    this.updateZoomLabel();
+  }
+
+  private updateZoomLabel(): void {
+    if (this.graph) {
+      this.zoomPercent = Math.round(this.graph.zoom() * 100);
+    }
   }
 
   private captureViewport(): void {
@@ -714,8 +1621,44 @@ export class DiagramCanvas implements OnDestroy {
       zoom: this.graph.zoom(),
     });
   }
-}
 
-function edgeColor(relationship: RelationshipDto): string {
-  return relationship.kind === 'DATABASE' ? '#3f51b5' : '#f59e0b';
+  private resizeGraph(): void {
+    const graph = this.graph;
+    if (!graph) {
+      return;
+    }
+    const host = this.host.nativeElement;
+    if (host.clientWidth > 0 && host.clientHeight > 0) {
+      graph.resize(host.clientWidth, host.clientHeight);
+    }
+  }
+
+  private cleanupTempEdges(): void {
+    const graph = this.graph;
+    if (!graph) {
+      return;
+    }
+    for (const edgeId of [...this.tempEdgeIds]) {
+      graph.getCellById(edgeId)?.remove();
+      this.tempEdgeIds.delete(edgeId);
+    }
+  }
+
+  private cleanupStrayEdges(graph: Graph, document: DiagramDocumentDto): void {
+    this.cleanupTempEdges();
+    const specs = relationshipEdgeSpecs(
+      document,
+      this.ui.relationshipVisibility(),
+      this.ui.hiddenServiceIds(),
+    );
+    const validIds = new Set(specs.map((spec) => spec.id));
+    for (const edge of [...graph.getEdges()]) {
+      if (!validIds.has(edge.id)) {
+        edge.remove();
+      }
+    }
+    // Restore any canonical edge that an invalid drag or view-only removal dropped.
+    // The canonical id stays the same; only the X6 view is repaired.
+    this.reconcileEdges(graph, specs);
+  }
 }

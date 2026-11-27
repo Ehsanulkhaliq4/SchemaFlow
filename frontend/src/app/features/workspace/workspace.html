@@ -7,67 +7,140 @@
     </button>
     <mat-icon class="brand-icon">schema</mat-icon>
     <span class="brand">ER Studio</span>
+
+    <button class="document-name" mat-button (click)="renameDiagram()"
+            matTooltip="Rename document and edit description">
+      <mat-icon>description</mat-icon>
+      <span>{{ diagram.document()?.name ?? 'Untitled diagram' }}</span>
+    </button>
+    <span class="save-indicator" [class.dirty]="diagram.dirty()"
+          [matTooltip]="diagram.error() ?? 'Diagram revision ' + (diagram.document()?.revision ?? 0)">
+      <mat-icon>{{ diagram.saving() ? 'sync' : diagram.dirty() ? 'edit_note' : 'cloud_done' }}</mat-icon>
+      {{ diagram.saving() ? 'Saving…' : diagram.dirty() ? 'Unsaved' : 'Saved' }}
+    </span>
+
+    <span class="mode-switch" role="group" aria-label="Workspace mode">
+      <button mat-button [class.active]="ui.workspaceMode() === 'DOCUMENT'"
+              (click)="setMode('DOCUMENT')" matTooltip="Document mode — DSL only">
+        <mat-icon>description</mat-icon> Document
+      </button>
+      <button mat-button [class.active]="ui.workspaceMode() === 'BOTH'"
+              (click)="setMode('BOTH')" matTooltip="Both — DSL and canvas side by side">
+        <mat-icon>compare</mat-icon> Both
+      </button>
+      <button mat-button [class.active]="ui.workspaceMode() === 'CANVAS'"
+              (click)="setMode('CANVAS')" matTooltip="Canvas mode — diagram only">
+        <mat-icon>dashboard</mat-icon> Canvas
+      </button>
+    </span>
+
     <span class="spacer"></span>
 
-    <button mat-button (click)="newDiagram()" matTooltip="Create a diagram in the active project">
-      <mat-icon>add</mat-icon>New Diagram
-    </button>
-    <button mat-button (click)="save()" [disabled]="!diagram.dirty()" matTooltip="Save diagram (revision-safe)">
-      <mat-icon>save</mat-icon>Save
-    </button>
-    <button mat-button matTooltip="Planned for Phase 7" disabled><mat-icon>publish</mat-icon>Import Database</button>
-    <button mat-button matTooltip="Planned for Phase 5" disabled><mat-icon>data_object</mat-icon>Generate Schema</button>
-    <button mat-button matTooltip="Planned for Phase 8" disabled><mat-icon>sync</mat-icon>Synchronize</button>
-    <button mat-button matTooltip="Planned for Phase 10" disabled><mat-icon>file_download</mat-icon>Export</button>
-    <mat-divider vertical />
+    <label class="search-box" matTooltip="Search tables and columns">
+      <mat-icon>search</mat-icon>
+      <input class="search-input" type="search" placeholder="Search tables / columns"
+             [value]="ui.searchQuery()" (input)="onSearch($event)" />
+      @if (ui.searchQuery()) {
+        <button mat-icon-button (click)="clearSearch()" matTooltip="Clear search">
+          <mat-icon>close</mat-icon>
+        </button>
+      }
+    </label>
+
     <button mat-icon-button (click)="undo()" [disabled]="!diagram.canUndo()" matTooltip="Undo (Ctrl+Z)">
       <mat-icon>undo</mat-icon>
     </button>
     <button mat-icon-button (click)="redo()" [disabled]="!diagram.canRedo()" matTooltip="Redo (Ctrl+Shift+Z)">
       <mat-icon>redo</mat-icon>
     </button>
-    <mat-divider vertical />
-    <button mat-icon-button (click)="ui.toggleRightSidebar()"
-            [color]="ui.rightSidebarOpen() ? 'primary' : 'default'"
-            matTooltip="Toggle properties panel">
-      <mat-icon>tune</mat-icon>
+
+    <button mat-button (click)="save()" [disabled]="!diagram.dirty()" matTooltip="Save diagram (Ctrl+S)">
+      <mat-icon>save</mat-icon>Save
     </button>
-    <button mat-icon-button (click)="toggleFocusCanvas()"
-            [color]="canvasFocused ? 'accent' : 'default'"
-            [matTooltip]="canvasFocused ? 'Restore panels' : 'Maximize canvas'">
-      <mat-icon>{{ canvasFocused ? 'restore' : 'crop_free' }}</mat-icon>
+    <button mat-button [matMenuTriggerFor]="exportMenu" matTooltip="Export the current document">
+      <mat-icon>file_download</mat-icon> Export
     </button>
-    <button mat-button [matMenuTriggerFor]="viewMenu" matTooltip="Canvas layout options">
-      <mat-icon>view_quilt</mat-icon> View
+    <button mat-button (click)="share()" matTooltip="Copy the workspace link">
+      <mat-icon>share</mat-icon> Share
     </button>
-    <mat-menu #viewMenu="matMenu">
-      <div class="menu-section" (click)="$event.stopPropagation()">
-        <div class="menu-row">
-          <span>Explorer</span>
-          <button mat-icon-button (click)="adjustLeftWidth(-20)" matTooltip="Narrow explorer"><mat-icon>remove</mat-icon></button>
-          <b>{{ ui.leftSidebarWidth() }}px</b>
-          <button mat-icon-button (click)="adjustLeftWidth(20)" matTooltip="Widen explorer"><mat-icon>add</mat-icon></button>
-        </div>
-        <div class="menu-row">
-          <span>Properties</span>
-          <button mat-icon-button (click)="adjustRightWidth(-20)" matTooltip="Narrow properties"><mat-icon>remove</mat-icon></button>
-          <b>{{ ui.rightSidebarWidth() }}px</b>
-          <button mat-icon-button (click)="adjustRightWidth(20)" matTooltip="Widen properties"><mat-icon>add</mat-icon></button>
-        </div>
-      </div>
-      <mat-divider />
-      <button mat-menu-item (click)="toggleFocusCanvas()">
-        <mat-icon>{{ canvasFocused ? 'restore' : 'crop_free' }}</mat-icon>
-        {{ canvasFocused ? 'Restore panels' : 'Maximize canvas' }}
-      </button>
-      <button mat-menu-item (click)="ui.restorePanels()">
-        <mat-icon>dashboard</mat-icon> Show both panels
-      </button>
-    </mat-menu>
+    <button mat-icon-button [matMenuTriggerFor]="settingsMenu" matTooltip="Workspace settings">
+      <mat-icon>settings</mat-icon>
+    </button>
     <mat-divider vertical />
     <span class="user-email">{{ auth.user()?.email ?? 'Loading…' }}</span>
     <button mat-icon-button matTooltip="Sign out" (click)="logout()"><mat-icon>logout</mat-icon></button>
   </mat-toolbar>
+
+  <mat-menu #exportMenu="matMenu">
+    <button mat-menu-item (click)="openExportDialog('EXCEL')" [disabled]="!diagram.hasDocument()">
+      <mat-icon>table_view</mat-icon> Export to Excel (.xlsx)
+    </button>
+    <button mat-menu-item (click)="openExportDialog('SQL')" [disabled]="!diagram.hasDocument()">
+      <mat-icon>code</mat-icon> Export SQL (.sql)
+    </button>
+    <button mat-menu-item (click)="exportAllSql()" [disabled]="!diagram.hasDocument()">
+      <mat-icon>folder_zip</mat-icon> Export all SQL as ZIP
+    </button>
+    <mat-divider />
+    <button mat-menu-item (click)="exportDsl()" [disabled]="!diagram.hasDocument()">
+      <mat-icon>description</mat-icon> Export DSL (.erd)
+    </button>
+    <button mat-menu-item (click)="exportDiagram('PNG')" [disabled]="!diagram.hasDocument()">
+      <mat-icon>image</mat-icon> Export diagram as PNG
+    </button>
+    <button mat-menu-item (click)="exportDiagram('SVG')" [disabled]="!diagram.hasDocument()">
+      <mat-icon>vector_square</mat-icon> Export diagram as SVG
+    </button>
+    <button mat-menu-item (click)="exportDiagram('PDF')" [disabled]="!diagram.hasDocument()">
+      <mat-icon>picture_as_pdf</mat-icon> Export diagram as PDF
+    </button>
+    <mat-divider />
+    <button mat-menu-item (click)="exportJson()" [disabled]="!diagram.hasDocument()">
+      <mat-icon>data_object</mat-icon> Export diagram JSON
+    </button>
+  </mat-menu>
+
+  <mat-menu #settingsMenu="matMenu">
+    <div class="menu-section" (click)="$event.stopPropagation()">
+      <div class="menu-row">
+        <span>Explorer</span>
+        <button mat-icon-button (click)="adjustLeftWidth(-20)" matTooltip="Narrow explorer"><mat-icon>remove</mat-icon></button>
+        <b>{{ ui.leftSidebarWidth() }}px</b>
+        <button mat-icon-button (click)="adjustLeftWidth(20)" matTooltip="Widen explorer"><mat-icon>add</mat-icon></button>
+      </div>
+      <div class="menu-row">
+        <span>Properties</span>
+        <button mat-icon-button (click)="adjustRightWidth(-20)" matTooltip="Narrow properties"><mat-icon>remove</mat-icon></button>
+        <b>{{ ui.rightSidebarWidth() }}px</b>
+        <button mat-icon-button (click)="adjustRightWidth(20)" matTooltip="Widen properties"><mat-icon>add</mat-icon></button>
+      </div>
+      <div class="menu-row">
+        <span>DSL editor</span>
+        <button mat-icon-button (click)="adjustEditorWidth(-40)" matTooltip="Narrow DSL editor"><mat-icon>remove</mat-icon></button>
+        <b>{{ ui.editorWidth() }}px</b>
+        <button mat-icon-button (click)="adjustEditorWidth(40)" matTooltip="Widen DSL editor"><mat-icon>add</mat-icon></button>
+      </div>
+    </div>
+    <mat-divider />
+    <button mat-menu-item (click)="ui.toggleGrid()">
+      <mat-icon>{{ ui.showGrid() ? 'check_box' : 'check_box_outline_blank' }}</mat-icon> Canvas grid
+    </button>
+    <button mat-menu-item (click)="ui.toggleMinimap()">
+      <mat-icon>{{ ui.showMinimap() ? 'check_box' : 'check_box_outline_blank' }}</mat-icon> Minimap
+    </button>
+    <button mat-menu-item (click)="ui.toggleRightSidebar()">
+      <mat-icon>tune</mat-icon> Properties panel
+    </button>
+    <button mat-menu-item (click)="renameDiagram()" [disabled]="!diagram.hasDocument()">
+      <mat-icon>edit</mat-icon> Document settings
+    </button>
+    <button mat-menu-item (click)="diagram.regenerateDsl(true)" [disabled]="!diagram.hasDocument()">
+      <mat-icon>restart_alt</mat-icon> Regenerate DSL from canvas
+    </button>
+    <mat-divider />
+    <button mat-menu-item (click)="newProject()"><mat-icon>create_new_folder</mat-icon> New project</button>
+    <button mat-menu-item (click)="newDiagram()"><mat-icon>add</mat-icon> New diagram</button>
+  </mat-menu>
 
   <div class="workspace-body">
     @if (ui.leftSidebarOpen()) {
@@ -83,7 +156,7 @@
         </div>
 
         @if (projects.loading()) {
-          <div class="empty-hint">Loading projects…</div>
+          <div class="empty-hint"><mat-icon>hourglass_top</mat-icon> Loading projects…</div>
         } @else if (projects.projects().length === 0) {
           <div class="empty-hint">No projects yet. Create one to start designing.</div>
         }
@@ -120,47 +193,98 @@
         }
 
         <mat-divider />
+        <h3>Service groups</h3>
+        @if (diagram.serviceGroups().length === 0) {
+          <div class="empty-hint">No service groups in this document.</div>
+        }
+        @for (service of diagram.serviceGroups(); track service.id) {
+          <div class="service-row" [class.hidden]="ui.hiddenServiceIds().includes(service.id)">
+            <button mat-button class="service-name" (click)="diagram.focus({ kind: 'service', id: service.id })"
+                    [matTooltip]="service.metadata['description'] ?? service.name">
+              <span class="service-dot" [style.background]="service.color"></span>
+              {{ service.name }}
+              <small>{{ service.tableIds.length }}</small>
+            </button>
+            <button mat-icon-button class="row-action" (click)="diagram.toggleServiceGroup(service.id)"
+                    [matTooltip]="service.collapsed ? 'Expand group' : 'Collapse group'">
+              <mat-icon>{{ service.collapsed ? 'unfold_more' : 'unfold_less' }}</mat-icon>
+            </button>
+            <button mat-icon-button class="row-action" (click)="ui.toggleServiceVisibility(service.id)"
+                    matTooltip="Show or hide this service">
+              <mat-icon>{{ ui.hiddenServiceIds().includes(service.id) ? 'visibility_off' : 'visibility' }}</mat-icon>
+            </button>
+          </div>
+        }
+        @if (ui.hiddenServiceIds().length > 0) {
+          <button mat-button class="tool-button" (click)="ui.clearServiceVisibility()">
+            <mat-icon>visibility</mat-icon> Show all services
+          </button>
+        }
+
+        <mat-divider />
         <h3>Relationship visibility</h3>
         <div class="visibility-options">
           <button mat-button [class.active]="ui.relationshipVisibility() === 'DATABASE_ONLY'"
                   (click)="ui.setRelationshipVisibility('DATABASE_ONLY')">
-            Database only
+            <mat-icon>link</mat-icon> Database only
           </button>
           <button mat-button [class.active]="ui.relationshipVisibility() === 'APPLICATION_ONLY'"
                   (click)="ui.setRelationshipVisibility('APPLICATION_ONLY')">
-            Application only
+            <mat-icon>account_tree</mat-icon> Application only
           </button>
           <button mat-button [class.active]="ui.relationshipVisibility() === 'ALL'"
                   (click)="ui.setRelationshipVisibility('ALL')">
-            All
+            <mat-icon>visibility</mat-icon> All relationships
           </button>
         </div>
+
+        <mat-divider />
+        <app-health-panel />
       </aside>
       <div class="resize-handle" (mousedown)="startResize($event, 'left')"
            matTooltip="Drag to resize explorer"></div>
     }
 
-    <main class="canvas-area">
-      @if (diagram.hasDocument()) {
-        <app-diagram-canvas />
-        @if (diagram.dirty()) {
-          <span class="dirty-badge">Unsaved changes</span>
-        }
-      } @else {
-        <div class="canvas-grid">
-          <div class="canvas-hint">
-            <mat-icon>dashboard_customize</mat-icon>
-            <h2>Interactive ER canvas</h2>
-            <p>Create or open a diagram in the explorer to start designing tables and relationships.</p>
-            <p class="legend">
-              <span><i class="line-solid"></i> Database relationship (FK constraint)</span>
-              <span><i class="line-dashed"></i> Application-level join (no FK)</span>
-            </p>
+    <main #workspaceMain class="workspace-main">
+      <section class="editor-pane" [style.width.px]="ui.editorWidth()"
+               [style.display]="ui.workspaceMode() === 'CANVAS' ? 'none' : null">
+        <app-dsl-editor [style.display]="diagram.hasDocument() ? null : 'none'" />
+        @if (!diagram.hasDocument()) {
+          <div class="editor-empty">
+            <mat-icon>code</mat-icon>
+            <h2>DSL document</h2>
+            <p>Create or open a diagram to edit its architecture DSL here.</p>
           </div>
-        </div>
-      }
-      @if (diagram.error() || projects.error()) {
-        <div class="canvas-error">{{ diagram.error() ?? projects.error() }}</div>
+        }
+      </section>
+      <div class="resize-handle editor-resize" (mousedown)="startResize($event, 'editor')"
+           [style.display]="ui.workspaceMode() === 'CANVAS' ? 'none' : null"
+           matTooltip="Drag to resize the DSL editor"></div>
+
+      @if (ui.workspaceMode() !== 'DOCUMENT') {
+        <section class="canvas-area">
+          @if (diagram.hasDocument()) {
+            <app-diagram-canvas />
+            @if (diagram.dirty()) {
+              <span class="dirty-badge">Unsaved changes</span>
+            }
+          } @else {
+            <div class="canvas-grid">
+              <div class="canvas-hint">
+                <mat-icon>dashboard_customize</mat-icon>
+                <h2>Interactive ER canvas</h2>
+                <p>Create or open a diagram in the explorer to start designing tables and relationships.</p>
+                <p class="legend">
+                  <span><i class="line-solid"></i> Database relationship (FK constraint)</span>
+                  <span><i class="line-dashed"></i> Application-level join (no FK)</span>
+                </p>
+              </div>
+            </div>
+          }
+          @if (diagram.error() || projects.error()) {
+            <div class="canvas-error">{{ diagram.error() ?? projects.error() }}</div>
+          }
+        </section>
       }
     </main>
 
@@ -178,34 +302,4 @@
       </aside>
     }
   </div>
-
-  <section class="bottom-panel" [class.collapsed]="!ui.bottomPanelOpen()">
-    <div class="bottom-tabs">
-      <button mat-button (click)="ui.selectBottomPanelTab('sql')"
-              [class.active]="ui.bottomPanelTab() === 'sql'">SQL Editor</button>
-      <button mat-button (click)="ui.selectBottomPanelTab('schema')"
-              [class.active]="ui.bottomPanelTab() === 'schema'">Generated Schema</button>
-      <button mat-button (click)="ui.selectBottomPanelTab('logs')"
-              [class.active]="ui.bottomPanelTab() === 'logs'">Execution Logs</button>
-      <button mat-button (click)="ui.selectBottomPanelTab('sync')"
-              [class.active]="ui.bottomPanelTab() === 'sync'">Synchronization</button>
-      <span class="spacer"></span>
-      <app-health-panel />
-      <button mat-icon-button (click)="ui.toggleBottomPanel()" matTooltip="Toggle panel">
-        <mat-icon>{{ ui.bottomPanelOpen() ? 'expand_more' : 'expand_less' }}</mat-icon>
-      </button>
-    </div>
-    @if (ui.bottomPanelOpen()) {
-      <div class="bottom-content">
-        <code>
-          @switch (ui.bottomPanelTab()) {
-            @case ('sql') { -- SQL editor (Monaco) arrives in Phase 9 }
-            @case ('schema') { -- Generated PostgreSQL DDL arrives in Phase 5 }
-            @case ('logs') { -- Execution logs arrive in Phase 9 }
-            @case ('sync') { -- Schema diff preview arrives in Phase 8 }
-          }
-        </code>
-      </div>
-    }
-  </section>
 </div>

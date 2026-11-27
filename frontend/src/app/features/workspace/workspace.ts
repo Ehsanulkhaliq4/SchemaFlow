@@ -1,4 +1,12 @@
-import { Component, HostListener, inject, OnInit } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  effect,
+  HostListener,
+  inject,
+  OnInit,
+  ViewChild,
+} from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatDividerModule } from '@angular/material/divider';
@@ -12,21 +20,24 @@ import type { DiagramSummaryDto, ProjectDto } from '../../core/api/api.models';
 import { AuthStore } from '../../state/auth.store';
 import { DiagramStore } from '../../state/diagram.store';
 import { ProjectStore } from '../../state/project.store';
-import { UiStore } from '../../state/ui.store';
-import {
-  ConfirmDialog,
-  type ConfirmDialogData,
-} from '../diagram/confirm-dialog';
+import { UiStore, type WorkspaceMode } from '../../state/ui.store';
+import { ConfirmDialog, type ConfirmDialogData } from '../diagram/confirm-dialog';
 import { DiagramCanvas } from '../diagram/diagram-canvas';
 import { DiagramService } from '../diagram/diagram.service';
 import { NameDialog, type NameDialogData, type NameDialogResult } from '../diagram/name-dialog';
 import { PropertiesPanel } from '../diagram/properties-panel';
+import {
+  ExportDialog,
+  type ExportDialogMode,
+} from '../export/export-dialog';
+import { DslEditor } from '../dsl/dsl-editor';
 import { HealthPanel } from '../health/health-panel';
 
 @Component({
   selector: 'app-workspace',
   imports: [
     DiagramCanvas,
+    DslEditor,
     HealthPanel,
     PropertiesPanel,
     MatButtonModule,
@@ -40,6 +51,9 @@ import { HealthPanel } from '../health/health-panel';
   styleUrl: './workspace.scss',
 })
 export class Workspace implements OnInit {
+  @ViewChild('workspaceMain') private readonly workspaceMain?: ElementRef<HTMLElement>;
+  @ViewChild(DiagramCanvas) private readonly canvas?: DiagramCanvas;
+
   private readonly router = inject(Router);
   private readonly dialog = inject(MatDialog);
   private readonly service = inject(DiagramService);
@@ -48,14 +62,23 @@ export class Workspace implements OnInit {
   readonly projects = inject(ProjectStore);
   readonly diagram = inject(DiagramStore);
 
-  private resizing: 'left' | 'right' | null = null;
+  private resizing: 'left' | 'right' | 'editor' | null = null;
+
+  constructor() {
+    // A canvas focus request reveals the inspector that edits the clicked object.
+    effect(() => {
+      if (this.diagram.focusRequest()) {
+        this.ui.openRightSidebar();
+      }
+    });
+  }
 
   ngOnInit(): void {
     void this.auth.loadCurrentUser();
     void this.projects.load();
   }
 
-  startResize(event: MouseEvent, side: 'left' | 'right'): void {
+  startResize(event: MouseEvent, side: 'left' | 'right' | 'editor'): void {
     event.preventDefault();
     this.resizing = side;
   }
@@ -66,6 +89,11 @@ export class Workspace implements OnInit {
       this.ui.setLeftSidebarWidth(event.clientX);
     } else if (this.resizing === 'right') {
       this.ui.setRightSidebarWidth(window.innerWidth - event.clientX);
+    } else if (this.resizing === 'editor') {
+      const rect = this.workspaceMain?.nativeElement.getBoundingClientRect();
+      if (rect) {
+        this.ui.setEditorWidth(event.clientX - rect.left);
+      }
     }
   }
 
@@ -88,16 +116,140 @@ export class Workspace implements OnInit {
     this.ui.setRightSidebarWidth(this.ui.rightSidebarWidth() + delta);
   }
 
+  adjustEditorWidth(delta: number): void {
+    this.ui.setEditorWidth(this.ui.editorWidth() + delta);
+  }
+
+  setMode(mode: WorkspaceMode): void {
+    this.ui.setWorkspaceMode(mode);
+  }
+
   toggleFocusCanvas(): void {
-    if (this.ui.leftSidebarOpen() || this.ui.rightSidebarOpen()) {
-      this.ui.focusCanvas();
+    if (this.ui.workspaceMode() === 'CANVAS') {
+      this.ui.setWorkspaceMode('BOTH');
     } else {
-      this.ui.restorePanels();
+      this.ui.setWorkspaceMode('CANVAS');
     }
   }
 
   get canvasFocused(): boolean {
-    return !this.ui.leftSidebarOpen() && !this.ui.rightSidebarOpen();
+    return this.ui.workspaceMode() === 'CANVAS';
+  }
+
+  @HostListener('document:keydown', ['$event'])
+  onGlobalKeyDown(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      void this.save();
+    }
+  }
+
+  onSearch(event: Event): void {
+    this.ui.setSearchQuery((event.target as HTMLInputElement).value);
+  }
+
+  clearSearch(): void {
+    this.ui.setSearchQuery('');
+    const input = globalThis.document.querySelector<HTMLInputElement>('.search-input');
+    if (input) {
+      input.value = '';
+    }
+  }
+
+  async renameDiagram(): Promise<void> {
+    const current = this.diagram.document();
+    if (!current) {
+      return;
+    }
+    const data: NameDialogData = {
+      title: 'Document settings',
+      submitLabel: 'Save',
+      nameLabel: 'Document name',
+      initialName: current.name,
+      initialDescription: current.description,
+    };
+    const result = await firstValueFrom(
+      this.dialog.open(NameDialog, { data, width: '420px' }).afterClosed(),
+    ) as NameDialogResult | undefined;
+    if (result) {
+      this.diagram.updateMeta({ name: result.name, description: result.description });
+      this.ui.notify('Document details updated');
+    }
+  }
+
+  exportDsl(): void {
+    const document = this.diagram.document();
+    if (!document) {
+      this.ui.notify('Open or create a diagram first');
+      return;
+    }
+    const text = document.canvas.dslText ?? '';
+    this.download(`${this.fileName(document.name)}.erd`, text, 'text/plain');
+  }
+
+  exportJson(): void {
+    const document = this.diagram.document();
+    if (!document) {
+      this.ui.notify('Open or create a diagram first');
+      return;
+    }
+    this.download(
+      `${this.fileName(document.name)}.json`,
+      JSON.stringify(document, null, 2),
+      'application/json',
+    );
+  }
+
+  openExportDialog(mode: ExportDialogMode): void {
+    const document = this.diagram.document();
+    if (!document) {
+      this.ui.notify('Open or create a diagram first');
+      return;
+    }
+    this.dialog.open(ExportDialog, {
+      data: { document, mode },
+      width: '1100px',
+      maxWidth: '96vw',
+    });
+  }
+
+  async exportDiagram(format: 'PNG' | 'SVG' | 'PDF'): Promise<void> {
+    if (!this.canvas) {
+      this.ui.notify('Switch to Canvas or Both mode to export the diagram');
+      return;
+    }
+    try {
+      await this.canvas.exportDiagram(format);
+      this.ui.notify(`Diagram exported as ${format}`);
+    } catch (error) {
+      this.ui.notify(error instanceof Error ? error.message : `Could not export ${format}`);
+    }
+  }
+
+  exportAllSql(): void {
+    this.openExportDialog('SQL');
+  }
+
+  async share(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(globalThis.location.href);
+      this.ui.notify('Workspace link copied to clipboard');
+    } catch {
+      this.ui.notify('Clipboard unavailable — copy the URL from the address bar');
+    }
+  }
+
+  private fileName(name: string): string {
+    return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'diagram';
+  }
+
+  private download(name: string, contents: string, type: string): void {
+    const url = URL.createObjectURL(new Blob([contents], { type }));
+    const anchor = globalThis.document.createElement('a');
+    anchor.href = url;
+    anchor.download = name;
+    anchor.click();
+    URL.revokeObjectURL(url);
   }
 
   async logout(): Promise<void> {
@@ -232,7 +384,7 @@ export class Workspace implements OnInit {
     });
     if (confirmed) {
       await this.projects.deleteProject(project.id);
-      this.ui.notify('Project deleted');
+      this.ui.notify('Diagram deleted');
     }
   }
 

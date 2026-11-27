@@ -4,9 +4,9 @@ Professional ER diagram designer with PostgreSQL schema generation, database con
 management, reverse engineering, schema synchronization, and application-level join
 visualization.
 
-**Status:** Phase 2 complete (interactive X6 canvas, table/column/relationship editing,
-canonical command bus with undo/redo, project/diagram CRUD, revision-safe full-document
-persistence).
+**Status:** Phase 2 complete (interactive X6 canvas, Monaco DSL editor, multi-service
+diagram parsing, service-group boundaries, table/column/relationship editing, canonical
+command bus with undo/redo, project/diagram CRUD, revision-safe full-document persistence).
 
 ---
 
@@ -14,7 +14,7 @@ persistence).
 
 | Layer | Technology |
 |---|---|
-| Frontend | Angular 22.3, TypeScript 6, Angular Material 22, @ngrx/signals, AntV X6 3.1, Monaco (planned Phase 9) |
+| Frontend | Angular 22.3, TypeScript 6, Angular Material 22, @ngrx/signals, AntV X6 3.1, Monaco (DSL editor) |
 | Backend | Java 21, Spring Boot 4.2, Spring Data JPA, Spring Security, Flyway 12 |
 | Database | PostgreSQL 17 (application metadata), PostgreSQL 16+ (target databases) |
 | Tests | JUnit 5, ArchUnit, Testcontainers, Vitest, Angular unit-test builder |
@@ -67,7 +67,25 @@ notes: [`docs/architecture/phase-1.md`](docs/architecture/phase-1.md).
   (undo/redo/delete), and viewport persistence.
 - Canvas fills the available workspace width; sidebars are resizable/toggleable, and
   cancelled connection drags are cleaned up instead of leaving stray lines.
-- 17 backend tests and 26 frontend tests, all green; production build verified.
+- Interactive DSL workspace: Document / Both / Canvas modes, resizable Monaco editor,
+  generic multi-service parser/serializer (`<` database FKs, `-` application joins),
+  syntax diagnostics, warnings for questionable definitions, bidirectional editor/canvas
+  navigation, collapsible service boundaries, layout controls, service filters, search,
+  export/share, and a contextual inspector for services and annotations.
+- DSL text and visual metadata persist in schemaless `canvas_state` JSONB and round-trip
+  through the revision-safe API.
+- Professional exports from the **current unsaved** diagram: `.xlsx` built from the supplied
+  `CMS-DB-Design.xlsx` template (all 13 worksheets, headers, styles, widths and merges
+  preserved), per-service PostgreSQL `.sql` scripts with a combined ZIP, `.erd` DSL, PNG,
+  SVG and PDF.
+- Excel export previews worksheet/entity mapping, lets services be selected and mapped to
+  existing or generated worksheets, and preserves unmapped metadata as warnings.
+- SQL export generates PK/FK/UNIQUE/NOT NULL/DEFAULT/identity/index DDL, topological table
+  order with cycle-safe `ALTER TABLE ADD CONSTRAINT`, and **never** creates cross-database
+  foreign keys; application joins appear only as comments. No SQL is ever executed.
+- Export validation reports errors/warnings before download, with explicit acknowledgement
+  required for warnings.
+- 25 backend tests and 54 frontend tests, all green; production build verified.
 
 Detailed architecture, API DTOs, migration, file map, integration notes and verification:
 [`docs/architecture/phase-2.md`](docs/architecture/phase-2.md).
@@ -118,7 +136,7 @@ cd frontend && npm ci && npm test -- --watch=false
 cd frontend && npm run build
 ```
 
-Verified totals: **backend 17/17**, **frontend 20/20**, production build succeeds.
+Verified totals: **backend 18/18**, **frontend 38/38**, production build succeeds.
 
 ## API surface
 

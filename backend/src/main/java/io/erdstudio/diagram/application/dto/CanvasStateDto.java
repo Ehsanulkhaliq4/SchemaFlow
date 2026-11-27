@@ -33,10 +33,12 @@ public final class CanvasStateDto {
         }
     }
 
+    @JsonProperty("viewport")
     public ViewportDto viewport() {
         return viewport;
     }
 
+    @JsonProperty("selection")
     public List<String> selection() {
         return selection;
     }

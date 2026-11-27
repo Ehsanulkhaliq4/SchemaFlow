@@ -1,6 +1,8 @@
 import type {
+  CanvasAnnotation,
   CanvasStateDto,
   ColumnDto,
+  ColumnVisualMeta,
   DatabaseType,
   DiagramDocumentDto,
   DslDiagnostic,
@@ -8,8 +10,10 @@ import type {
   RelationshipKind,
   ServiceMeta,
   TableDto,
+  TableVisualMeta,
   ViewportDto,
 } from '../../core/api/api.models';
+import { isDuplicateConnection, repairRelationships } from './relationship-edges';
 
 /** Stable id generator used for client-side semantic objects. */
 export function newId(): string {
@@ -44,12 +48,23 @@ export function emptyDocument(
   };
 }
 
+function typeArgsFor(dataType: string): Record<string, unknown> {
+  const match = /\((\d+)(?:\s*,\s*(\d+))?\)/.exec(dataType);
+  if (!match) {
+    return {};
+  }
+  return match[2]
+    ? { precision: Number(match[1]), scale: Number(match[2]) }
+    : { length: Number(match[1]) };
+}
+
 export function newColumn(ordinal: number, primaryKey = false): ColumnDto {
+  const dataType = primaryKey ? 'BIGINT' : 'VARCHAR(255)';
   return {
     id: newId(),
     name: primaryKey ? 'id' : `column_${ordinal + 1}`,
-    dataType: primaryKey ? 'BIGINT' : 'VARCHAR(255)',
-    typeArgs: {},
+    dataType,
+    typeArgs: typeArgsFor(dataType),
     ordinal,
     primaryKey,
     nullable: !primaryKey,
@@ -58,6 +73,11 @@ export function newColumn(ordinal: number, primaryKey = false): ColumnDto {
     defaultValue: null,
     comment: null,
   };
+}
+
+/** Ordinals are canonical column order; never reuse one that is still present. */
+export function nextColumnOrdinal(table: TableDto): number {
+  return table.columns.reduce((max, column) => Math.max(max, column.ordinal), -1) + 1;
 }
 
 export function newTable(document: DiagramDocumentDto, x: number, y: number): TableDto {
@@ -117,6 +137,66 @@ function normalizeRelationship(relationship: RelationshipDto): RelationshipDto {
     onUpdate: null,
     deferrable: false,
   };
+}
+
+/** Drops canvas metadata whose canonical object no longer exists. */
+function pruneCanvasMeta(document: DiagramDocumentDto): DiagramDocumentDto {
+  const tableIds = new Set(document.tables.map((table) => table.id));
+  const columnIds = new Set(document.tables.flatMap((table) => table.columns.map((column) => column.id)));
+  const relationshipIds = new Set(document.relationships.map((relationship) => relationship.id));
+
+  const filterMeta = <T>(
+    source: Record<string, T> | undefined,
+    valid: (id: string) => boolean,
+  ): Record<string, T> | undefined => {
+    if (!source) {
+      return undefined;
+    }
+    const entries = Object.entries(source).filter(([id]) => valid(id));
+    if (entries.length === Object.keys(source).length) {
+      return undefined;
+    }
+    return Object.fromEntries(entries);
+  };
+
+  const tableMeta = filterMeta(document.canvas.tableMeta, (id) => tableIds.has(id));
+  const columnMeta = filterMeta(document.canvas.columnMeta, (id) => columnIds.has(id));
+  const relationshipMeta = filterMeta(document.canvas.relationshipMeta, (id) =>
+    relationshipIds.has(id),
+  );
+  if (!tableMeta && !columnMeta && !relationshipMeta) {
+    return document;
+  }
+  return {
+    ...document,
+    canvas: {
+      ...document.canvas,
+      ...(tableMeta ? { tableMeta } : {}),
+      ...(columnMeta ? { columnMeta } : {}),
+      ...(relationshipMeta ? { relationshipMeta } : {}),
+    },
+  };
+}
+
+/** Keeps the DSL `fk` flag aligned with canonical database relationships. */
+function syncForeignKeyFlags(document: DiagramDocumentDto): DiagramDocumentDto {
+  const referenced = new Set(
+    document.relationships
+      .filter((relationship) => relationship.kind === 'DATABASE')
+      .flatMap((relationship) => [relationship.sourceColumnId, relationship.targetColumnId]),
+  );
+  const source = document.canvas.columnMeta;
+  if (!source) {
+    return document;
+  }
+  let changed = false;
+  const columnMeta: Record<string, ColumnVisualMeta> = {};
+  for (const [id, meta] of Object.entries(source)) {
+    const foreignKey = meta.foreignKey || referenced.has(id);
+    columnMeta[id] = foreignKey === meta.foreignKey ? meta : { ...meta, foreignKey };
+    changed ||= foreignKey !== meta.foreignKey;
+  }
+  return changed ? { ...document, canvas: { ...document.canvas, columnMeta } } : document;
 }
 
 export function addTable(document: DiagramDocumentDto, table: TableDto): DiagramDocumentDto {
@@ -206,7 +286,7 @@ export function moveService(
   y: number,
 ): DiagramDocumentDto {
   const service = servicesOf(document).find((item) => item.id === id);
-  if (!service) {
+  if (!service || (service.x === x && service.y === y)) {
     return document;
   }
   const dx = x - service.x;
@@ -254,6 +334,143 @@ export function removeService(document: DiagramDocumentDto, id: string): Diagram
   };
 }
 
+export function assignTableToService(
+  document: DiagramDocumentDto,
+  tableId: string,
+  serviceId: string | null,
+): DiagramDocumentDto {
+  const services = servicesOf(document).map((service) => {
+    const members = service.tableIds.filter((id) => id !== tableId);
+    return service.id === serviceId ? { ...service, tableIds: [...members, tableId] } : { ...service, tableIds: members };
+  });
+  const tables = document.tables.map((table) =>
+    table.id === tableId ? { ...table, serviceId } : table,
+  );
+  const currentMeta = document.canvas.tableMeta ?? {};
+  return syncServiceBounds({
+    ...document,
+    tables,
+    canvas: {
+      ...document.canvas,
+      services,
+      tableMeta: {
+        ...currentMeta,
+        [tableId]: {
+          ...(currentMeta[tableId] ?? {
+            serviceId: null,
+            icon: null,
+            color: null,
+            collapsed: false,
+            metadata: {},
+            comment: null,
+          }),
+          serviceId,
+        },
+      },
+    },
+  });
+}
+
+export function updateTableMeta(
+  document: DiagramDocumentDto,
+  tableId: string,
+  patch: Partial<TableVisualMeta>,
+): DiagramDocumentDto {
+  const current = document.canvas.tableMeta ?? {};
+  return {
+    ...document,
+    canvas: {
+      ...document.canvas,
+      tableMeta: { ...current, [tableId]: { ...(current[tableId] ?? {
+        serviceId: null,
+        icon: null,
+        color: null,
+        collapsed: false,
+        metadata: {},
+        comment: null,
+      }), ...patch } },
+    },
+  };
+}
+
+export function duplicateTable(
+  document: DiagramDocumentDto,
+  id: string,
+): { document: DiagramDocumentDto; id: string | null } {
+  const table = document.tables.find((item) => item.id === id);
+  if (!table) {
+    return { document, id: null };
+  }
+  const copyId = newId();
+  const name = `${table.name}_copy`;
+  const columnIds = new Map(table.columns.map((column) => [column.id, newId()]));
+  const copy: TableDto = {
+    ...table,
+    id: copyId,
+    name,
+    x: table.x + 40,
+    y: table.y + 40,
+    columns: table.columns.map((column, index) => ({
+      ...column,
+      id: columnIds.get(column.id)!,
+      ordinal: index,
+    })),
+  };
+  const service = servicesOf(document).find((item) => item.tableIds.includes(id));
+  const services = service
+    ? servicesOf(document).map((item) =>
+        item.id === service.id ? { ...item, tableIds: [...item.tableIds, copyId] } : item,
+      )
+    : servicesOf(document);
+
+  const tableMeta = document.canvas.tableMeta?.[id]
+    ? { ...document.canvas.tableMeta, [copyId]: { ...document.canvas.tableMeta[id] } }
+    : document.canvas.tableMeta;
+  const oldColumnMeta = document.canvas.columnMeta ?? {};
+  let columnMeta = document.canvas.columnMeta;
+  for (const [oldId, newColumnId] of columnIds) {
+    if (oldColumnMeta[oldId]) {
+      columnMeta = {
+        ...(columnMeta ?? {}),
+        [newColumnId]: { ...oldColumnMeta[oldId], metadata: { ...oldColumnMeta[oldId].metadata } },
+      };
+    }
+  }
+  return {
+    document: {
+      ...addTable(document, copy),
+      canvas: { ...document.canvas, services, ...(tableMeta ? { tableMeta } : {}), ...(columnMeta ? { columnMeta } : {}) },
+    },
+    id: copyId,
+  };
+}
+
+export function addAnnotation(
+  document: DiagramDocumentDto,
+  annotation: CanvasAnnotation,
+): DiagramDocumentDto {
+  return {
+    ...document,
+    canvas: {
+      ...document.canvas,
+      annotations: [...(document.canvas.annotations ?? []), annotation],
+    },
+  };
+}
+
+export function removeAnnotation(
+  document: DiagramDocumentDto,
+  id: string,
+): DiagramDocumentDto {
+  return {
+    ...document,
+    canvas: {
+      ...document.canvas,
+      annotations: (document.canvas.annotations ?? []).filter((item) => item.id !== id),
+    },
+  };
+}
+
 export function setDslState(
   document: DiagramDocumentDto,
   patch: { dslText?: string; diagnostics?: DslDiagnostic[]; dslSignature?: string },
@@ -267,6 +484,10 @@ export function moveTable(
   x: number,
   y: number,
 ): DiagramDocumentDto {
+  const current = document.tables.find((table) => table.id === id);
+  if (!current || (current.x === x && current.y === y)) {
+    return document;
+  }
   const moved = updateTable(document, id, { x, y });
   const service = servicesOf(moved).find((item) => item.tableIds.includes(id));
   return service ? setServices(moved, servicesOf(moved).map((item) => (item.id === service.id ? boundsForService(moved, item) : item))) : moved;
@@ -286,7 +507,9 @@ export function removeTable(document: DiagramDocumentDto, id: string): DiagramDo
       ? { ...service, tableIds: service.tableIds.filter((tableId) => tableId !== id) }
       : service,
   );
-  return setServices(removed, services.map((service) => boundsForService(removed, service)));
+  return pruneCanvasMeta(
+    setServices(removed, services.map((service) => boundsForService(removed, service))),
+  );
 }
 
 export function addColumn(
@@ -294,11 +517,14 @@ export function addColumn(
   tableId: string,
   column: ColumnDto,
 ): DiagramDocumentDto {
+  const columnMeta = { ...(document.canvas.columnMeta ?? {}) };
+  columnMeta[column.id] ??= { foreignKey: false, metadata: {}, comment: column.comment };
   return {
     ...document,
     tables: document.tables.map((table) =>
       table.id === tableId ? { ...table, columns: [...table.columns, column] } : table,
     ),
+    canvas: { ...document.canvas, columnMeta },
   };
 }
 
@@ -314,11 +540,105 @@ export function updateColumn(
       table.id === tableId
         ? {
             ...table,
-            columns: table.columns.map((column) =>
-              column.id === columnId ? { ...column, ...patch } : column,
-            ),
+            columns: table.columns.map((column) => {
+              if (column.id !== columnId) {
+                return column;
+              }
+              const merged = { ...column, ...patch };
+              if (patch.dataType !== undefined && patch.dataType !== column.dataType) {
+                merged.typeArgs = patch.typeArgs ?? typeArgsFor(patch.dataType);
+              }
+              return merged;
+            }),
           }
         : table,
+    ),
+  };
+}
+
+export interface ColumnMetaPatch {
+  foreignKey?: boolean;
+  /** `null` values remove metadata keys instead of storing a literal null. */
+  metadata?: Record<string, string | null>;
+}
+
+export type ColumnPropertyPatch = Partial<Omit<ColumnDto, 'id' | 'ordinal'>> & {
+  columnMeta?: ColumnMetaPatch;
+};
+
+/** Applies column flags, values and canvas metadata as one undoable command. */
+export function updateColumnProperties(
+  document: DiagramDocumentDto,
+  tableId: string,
+  columnId: string,
+  patch: ColumnPropertyPatch,
+): DiagramDocumentDto {
+  const { columnMeta: metaPatch, ...columnPatch } = patch;
+  const exists = document.tables
+    .find((table) => table.id === tableId)
+    ?.columns.some((column) => column.id === columnId);
+  if (!exists) {
+    return document;
+  }
+
+  let next = Object.keys(columnPatch).length > 0 ? updateColumn(document, tableId, columnId, columnPatch) : document;
+  if (metaPatch && (metaPatch.foreignKey !== undefined || metaPatch.metadata)) {
+    const existing = next.canvas.columnMeta?.[columnId] ?? {
+      foreignKey: false,
+      metadata: {},
+      comment: null,
+    };
+    const metadata = { ...(existing.metadata ?? {}) };
+    for (const [key, value] of Object.entries(metaPatch.metadata ?? {})) {
+      if (value === null) {
+        delete metadata[key];
+      } else {
+        metadata[key] = value;
+      }
+    }
+    next = {
+      ...next,
+      canvas: {
+        ...next.canvas,
+        columnMeta: {
+          ...(next.canvas.columnMeta ?? {}),
+          [columnId]: {
+            ...existing,
+            ...(metaPatch.foreignKey === undefined ? {} : { foreignKey: metaPatch.foreignKey }),
+            metadata,
+          },
+        },
+      },
+    };
+  }
+  return next;
+}
+
+/** Moves a column one position and keeps ordinals contiguous. */
+export function reorderColumn(
+  document: DiagramDocumentDto,
+  tableId: string,
+  columnId: string,
+  direction: -1 | 1,
+): DiagramDocumentDto {
+  const table = document.tables.find((item) => item.id === tableId);
+  if (!table) {
+    return document;
+  }
+  const index = table.columns.findIndex((column) => column.id === columnId);
+  const target = index + direction;
+  if (index < 0 || target < 0 || target >= table.columns.length) {
+    return document;
+  }
+  const columns = [...table.columns];
+  const [moved] = columns.splice(index, 1);
+  columns.splice(target, 0, moved);
+  return {
+    ...document,
+    tables: document.tables.map((item) =>
+      item.id === tableId
+        ? { ...item, columns: columns.map((column, ordinal) => ({ ...column, ordinal })) }
+        : item,
     ),
   };
 }
@@ -328,11 +648,16 @@ export function removeColumn(
   tableId: string,
   columnId: string,
 ): DiagramDocumentDto {
-  return {
+  const removed: DiagramDocumentDto = {
     ...document,
     tables: document.tables.map((table) =>
       table.id === tableId
-        ? { ...table, columns: table.columns.filter((column) => column.id !== columnId) }
+        ? {
+            ...table,
+            columns: table.columns
+              .filter((column) => column.id !== columnId)
+              .map((column, ordinal) => ({ ...column, ordinal })),
+          }
         : table,
     ),
     relationships: document.relationships.filter(
@@ -340,27 +665,28 @@ export function removeColumn(
         relationship.sourceColumnId !== columnId && relationship.targetColumnId !== columnId,
     ),
   };
+  return pruneCanvasMeta(removed);
 }
 
 export function addRelationship(
   document: DiagramDocumentDto,
   relationship: RelationshipDto,
 ): DiagramDocumentDto {
-  const duplicate = document.relationships.some(
-    (existing) =>
-      existing.kind === relationship.kind &&
-      existing.sourceTableId === relationship.sourceTableId &&
-      existing.sourceColumnId === relationship.sourceColumnId &&
-      existing.targetTableId === relationship.targetTableId &&
-      existing.targetColumnId === relationship.targetColumnId,
+  const duplicate = isDuplicateConnection(
+    document,
+    relationship.sourceTableId,
+    relationship.sourceColumnId,
+    relationship.targetTableId,
+    relationship.targetColumnId,
+    relationship.kind,
   );
   if (duplicate) {
     return document;
   }
-  return {
+  return syncForeignKeyFlags({
     ...document,
     relationships: [...document.relationships, normalizeRelationship(relationship)],
-  };
+  });
 }
 
 export function updateRelationship(
@@ -368,24 +694,42 @@ export function updateRelationship(
   id: string,
   patch: Partial<Omit<RelationshipDto, 'id'>>,
 ): DiagramDocumentDto {
-  return {
+  const current = document.relationships.find((relationship) => relationship.id === id);
+  if (!current) {
+    return document;
+  }
+  const updated = normalizeRelationship({ ...current, ...patch });
+  // Changing kind/cardinality in the inspector must not create a second
+  // relationship that duplicates an existing physical or logical connection.
+  if (
+    isDuplicateConnection(
+      document,
+      updated.sourceTableId,
+      updated.sourceColumnId,
+      updated.targetTableId,
+      updated.targetColumnId,
+      updated.kind,
+      id,
+    )
+  ) {
+    return document;
+  }
+  return syncForeignKeyFlags({
     ...document,
     relationships: document.relationships.map((relationship) =>
-      relationship.id === id
-        ? normalizeRelationship({ ...relationship, ...patch })
-        : relationship,
+      relationship.id === id ? updated : relationship,
     ),
-  };
+  });
 }
 
 export function removeRelationship(
   document: DiagramDocumentDto,
   id: string,
 ): DiagramDocumentDto {
-  return {
+  return pruneCanvasMeta({
     ...document,
     relationships: document.relationships.filter((relationship) => relationship.id !== id),
-  };
+  });
 }
 
 export function setViewport(
