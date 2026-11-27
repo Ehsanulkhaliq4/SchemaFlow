@@ -5,8 +5,11 @@ import {
   applyDsl,
   deterministicId,
   parseDsl,
+  patchDslColumnOrder,
+  patchDslText,
   semanticSignature,
   serializeDsl,
+  serializeServiceHeaderLine,
   splitTopLevel,
   stripDslComment,
 } from './dsl-parser';
@@ -129,6 +132,7 @@ describe('DSL parser', () => {
     expect(result.canvas.diagnostics?.find((item) => item.severity === 'error')?.line).toBe(
       broken.split('\n').length,
     );
+    expect(result.canvas.sourceMap).toBeUndefined();
   });
 
   it('does not change the DSL signature when tables are only moved', () => {
@@ -153,5 +157,90 @@ describe('DSL parser', () => {
     expect(serializeDsl(changed)).toContain('app_users');
     expect(serializeDsl(changed)).not.toBe(serializeDsl(parsed.document));
     expect(emptyDocument('doc', 'project', 'Empty').tables).toEqual([]);
+  });
+
+  it('patches only the edited column declaration and keeps unrelated comments', () => {
+    const source = [
+      '# keep this handwritten comment',
+      'users {',
+      '  id BIGINT pk // stable',
+      '  email VARCHAR(255) nullable // login',
+      '}',
+      '// trailing note',
+    ].join('\n');
+    const parsed = parseDsl(source);
+    const table = parsed.document.tables[0];
+    const email = table.columns[1];
+    const changed: DiagramDocumentDto = {
+      ...parsed.document,
+      tables: parsed.document.tables.map((item) =>
+        item.id === table.id
+          ? {
+              ...item,
+              columns: item.columns.map((column) =>
+                column.id === email.id ? { ...column, dataType: 'VARCHAR(100)' } : column,
+              ),
+            }
+          : item,
+      ),
+    };
+    const patched = patchDslText(changed, {
+      kind: 'column',
+      tableId: table.id,
+      id: email.id,
+    });
+
+    expect(patched.canvas.dslText).toContain('# keep this handwritten comment');
+    expect(patched.canvas.dslText).toContain('// trailing note');
+    expect(patched.canvas.dslText).toContain('id BIGINT pk // stable');
+    expect(patched.canvas.dslText).toContain('email VARCHAR(100) nullable // login');
+  });
+
+  it('swaps source lines when a column is reordered', () => {
+    const source = 'users {\n  id BIGINT pk // stable\n  email VARCHAR(255) nullable // login\n}';
+    const parsed = parseDsl(source);
+    const table = parsed.document.tables[0];
+    const idColumn = table.columns[0];
+    const emailColumn = table.columns[1];
+    const reordered: DiagramDocumentDto = {
+      ...parsed.document,
+      tables: parsed.document.tables.map((item) =>
+        item.id === table.id
+          ? {
+              ...item,
+              columns: [
+                { ...emailColumn, ordinal: 0 },
+                { ...idColumn, ordinal: 1 },
+              ],
+            }
+          : item,
+      ),
+    };
+    const patched = patchDslColumnOrder(reordered, table.id, emailColumn.id, -1);
+    const lines = patched.canvas.dslText!.split('\n');
+
+    expect(lines[1]).toContain('email VARCHAR(255)');
+    expect(lines[2]).toContain('id BIGINT pk');
+    expect(patched.canvas.sourceMap?.columns[emailColumn.id].line).toBe(2);
+    expect(patched.canvas.sourceMap?.columns[idColumn.id].line).toBe(3);
+  });
+
+  it('keeps service colour and icon when extra metadata is serialized', () => {
+    const parsed = parseDsl(MICROSERVICE_DSL);
+    const service = parsed.document.canvas.services![0];
+    const document: DiagramDocumentDto = {
+      ...parsed.document,
+      canvas: {
+        ...parsed.document.canvas,
+        services: [{ ...service, metadata: { owner: 'platform' } }],
+      },
+    };
+    const line = serializeServiceHeaderLine(document, service.id)!;
+
+    expect(line).toContain(`color: ${service.color}`);
+    if (service.icon) {
+      expect(line).toContain(`icon: ${service.icon}`);
+    }
+    expect(line).toContain('owner: platform');
   });
 });

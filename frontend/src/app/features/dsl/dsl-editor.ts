@@ -380,6 +380,7 @@ export class DslEditor implements OnDestroy {
         const start = model.getPositionAt(mapOffsetAfterEdit(startOffset, edit));
         const end = model.getPositionAt(mapOffsetAfterEdit(endOffset, edit));
         editor.setSelection(monaco.Selection.fromPositions(start, end));
+        this.lastCursorLine = start.lineNumber;
       }
       if (documentChanged) {
         editor.setPosition({ lineNumber: 1, column: 1 });
@@ -393,6 +394,15 @@ export class DslEditor implements OnDestroy {
     }
   }
 
+  /** Discards a debounced local edit that is being accepted synchronously. */
+  private cancelPendingEdit(): void {
+    if (this.changeTimer !== null) {
+      window.clearTimeout(this.changeTimer);
+      this.changeTimer = null;
+    }
+    this.pendingLocalText = null;
+  }
+
   format(): void {
     void this.editor?.getAction('editor.action.formatDocument')?.run();
     this.editor?.focus();
@@ -403,9 +413,9 @@ export class DslEditor implements OnDestroy {
   }
 
   validate(): void {
+    this.cancelPendingEdit();
     const source = this.editor?.getValue();
     if (source !== undefined) {
-      this.pendingLocalText = null;
       this.lastAcceptedText = source;
       this.store.applyDslText(source);
     }
@@ -413,6 +423,7 @@ export class DslEditor implements OnDestroy {
   }
 
   resetDocument(): void {
+    this.cancelPendingEdit();
     this.store.regenerateDsl(true);
     this.editor?.focus();
   }

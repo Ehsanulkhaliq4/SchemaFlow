@@ -34,6 +34,12 @@ interface ColumnPropertyOption {
   label: string;
 }
 
+/**
+ * Schemaless marker for a property whose value field is intentionally empty.
+ * `true` would be dropped by the DSL metadata serializer, so use a literal.
+ */
+const PROPERTY_MARKER = 'yes';
+
 /** Right-hand inspector for the current table, column or relationship selection. */
 @Component({
   selector: 'app-properties-panel',
@@ -941,10 +947,20 @@ export class PropertiesPanel {
     if (column.identity) {
       properties.push('identity');
     }
-    if (column.defaultValue !== null || meta?.metadata['propertyDefault'] === 'true') {
+    const defaultMarker = meta?.metadata['propertyDefault'];
+    const commentMarker = meta?.metadata['propertyComment'];
+    if (
+      column.defaultValue !== null ||
+      defaultMarker === PROPERTY_MARKER ||
+      defaultMarker === 'true'
+    ) {
       properties.push('default');
     }
-    if (column.comment !== null || meta?.metadata['propertyComment'] === 'true') {
+    if (
+      column.comment !== null ||
+      commentMarker === PROPERTY_MARKER ||
+      commentMarker === 'true'
+    ) {
       properties.push('comment');
     }
     return properties;
@@ -1003,14 +1019,14 @@ export class PropertiesPanel {
       metadata['referencesColumn'] = null;
     }
     if (added.includes('default')) {
-      metadata['propertyDefault'] = 'true';
+      metadata['propertyDefault'] = PROPERTY_MARKER;
     }
     if (removed.includes('default')) {
       patch.defaultValue = null;
       metadata['propertyDefault'] = null;
     }
     if (added.includes('comment')) {
-      metadata['propertyComment'] = 'true';
+      metadata['propertyComment'] = PROPERTY_MARKER;
     }
     if (removed.includes('comment')) {
       patch.comment = null;

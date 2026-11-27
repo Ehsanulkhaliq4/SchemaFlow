@@ -302,9 +302,10 @@ function parseColumnLine(
     primaryKey || hasModifier(modifiers, /\bunique\b/i) || metadata['unique'] === 'true';
   const identity =
     hasModifier(modifiers, /\bidentity\b/i) || metadata['identity'] === 'true';
-  const explicitNullable = hasModifier(modifiers, /\b(?:nullable|null)\b/i);
   const explicitNotNull = hasModifier(modifiers, /\bnot\s+null\b/i);
-  const nullable = primaryKey ? false : explicitNullable || !explicitNotNull;
+  // `not null` contains the word `null`; checking nullable first used to flip
+  // the flag back to true when both patterns were tested independently.
+  const nullable = primaryKey ? false : !explicitNotNull;
   const defaultValue = extractOption(modifiers, 'default') ?? metadata['default'] ?? null;
   const comment =
     extractOption(modifiers, 'comment') ?? metadata['comment'] ?? lineComment ?? null;
@@ -908,7 +909,13 @@ export function applyDsl(current: DiagramDocumentDto, source: string): DiagramDo
   if (parsed.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
     return {
       ...current,
-      canvas: withDslCanvas(current.canvas, { dslText: source, diagnostics: parsed.diagnostics }),
+      canvas: withDslCanvas(current.canvas, {
+        dslText: source,
+        diagnostics: parsed.diagnostics,
+        // The old map points at lines in a buffer the user is still editing;
+        // keeping it would select phantom objects while typing.
+        sourceMap: undefined,
+      }),
     };
   }
   return {
@@ -1017,7 +1024,9 @@ export function serializeColumnLine(
   if (column.unique && !column.primaryKey) {
     flags.push('unique');
   }
-  if (!column.nullable) {
+  if (column.nullable && !column.primaryKey) {
+    flags.push('nullable');
+  } else if (!column.nullable) {
     flags.push('not null');
   }
   if (column.identity) {
@@ -1038,10 +1047,18 @@ export function serializeServiceHeaderLine(document: DiagramDocumentDto, service
   }
   const metadata = { ...service.metadata };
   delete metadata['collapsed'];
-  const suffix =
-    metadataText(metadata, ['color', 'icon', 'width']) ||
-    metadataText({ color: service.color, ...(service.icon ? { icon: service.icon } : {}) });
-  return `service ${service.name}${suffix} {`;
+  // Keep colour/icon/width even when the service also carries schemaless
+  // metadata; dropping them here silently changed the diagram on reparse.
+  if (metadata['color'] === undefined) {
+    metadata['color'] = service.color;
+  }
+  if (metadata['icon'] === undefined && service.icon) {
+    metadata['icon'] = service.icon;
+  }
+  if (metadata['width'] === undefined && service.width) {
+    metadata['width'] = String(service.width);
+  }
+  return `service ${service.name}${metadataText(metadata)} {`;
 }
 
 export function serializeRelationshipLine(
@@ -1177,6 +1194,59 @@ export function patchDslText(
       dslSignature: semanticSignature(document),
       diagnostics: [],
       sourceMap,
+    },
+  };
+}
+
+/**
+ * Swaps the two adjacent source lines involved in a column reorder. This keeps
+ * hand-written comments and indentation while making DSL order match ordinals.
+ */
+export function patchDslColumnOrder(
+  document: DiagramDocumentDto,
+  tableId: string,
+  columnId: string,
+  direction: -1 | 1,
+): DiagramDocumentDto {
+  const dslText = document.canvas.dslText;
+  const map = document.canvas.sourceMap;
+  const table = document.tables.find((item) => item.id === tableId);
+  if (!dslText || !map || !table) {
+    return regenerateDslFromDocument(document);
+  }
+  const index = table.columns.findIndex((column) => column.id === columnId);
+  const neighbour = table.columns[index + (direction === -1 ? 1 : -1)];
+  const movedPosition = map.columns[columnId];
+  const neighbourPosition = neighbour ? map.columns[neighbour.id] : undefined;
+  if (index < 0 || !neighbour || !movedPosition || !neighbourPosition) {
+    return regenerateDslFromDocument(document);
+  }
+
+  const newline = dslText.includes('\r\n') ? '\r\n' : '\n';
+  const lines = dslText.split(newline);
+  const movedIndex = movedPosition.line - 1;
+  const neighbourIndex = neighbourPosition.line - 1;
+  if (
+    movedIndex < 0 ||
+    neighbourIndex < 0 ||
+    movedIndex >= lines.length ||
+    neighbourIndex >= lines.length
+  ) {
+    return regenerateDslFromDocument(document);
+  }
+  [lines[movedIndex], lines[neighbourIndex]] = [lines[neighbourIndex], lines[movedIndex]];
+
+  const columns = { ...map.columns };
+  columns[columnId] = neighbourPosition;
+  columns[neighbour.id] = movedPosition;
+  return {
+    ...document,
+    canvas: {
+      ...document.canvas,
+      dslText: lines.join(newline),
+      dslSignature: semanticSignature(document),
+      diagnostics: [],
+      sourceMap: { ...map, columns },
     },
   };
 }

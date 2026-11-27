@@ -4,6 +4,7 @@ import { ApiError } from '../core/api/api-error';
 import type { DiagramDocumentDto } from '../core/api/api.models';
 import { DiagramService } from '../features/diagram/diagram.service';
 import { emptyDocument, newColumn, newRelationship } from '../features/diagram/diagram.commands';
+import { semanticSignature } from '../features/dsl/dsl-parser';
 import { DiagramStore } from './diagram.store';
 
 function sampleDocument(): DiagramDocumentDto {
@@ -36,6 +37,40 @@ function sampleDocument(): DiagramDocumentDto {
         ],
       },
     ],
+  };
+}
+
+function documentWithDsl(): DiagramDocumentDto {
+  const base = sampleDocument();
+  const email = {
+    ...newColumn(1),
+    id: 'c2',
+    name: 'email',
+    dataType: 'VARCHAR(255)',
+    typeArgs: { length: 255 },
+    primaryKey: false,
+    nullable: true,
+    unique: false,
+    identity: false,
+  };
+  const document: DiagramDocumentDto = {
+    ...base,
+    tables: [{ ...base.tables[0], columns: [base.tables[0].columns[0], email] }],
+  };
+  const dslText = 'users {\n  id BIGINT pk identity\n  email VARCHAR(255) nullable\n}';
+  return {
+    ...document,
+    canvas: {
+      ...document.canvas,
+      dslText,
+      dslSignature: semanticSignature(document),
+      sourceMap: {
+        services: {},
+        tables: { t1: { line: 1, column: 1 } },
+        columns: { c1: { line: 2, column: 1 }, c2: { line: 3, column: 1 } },
+        relationships: {},
+      },
+    },
   };
 }
 
@@ -164,5 +199,88 @@ describe('DiagramStore command bus', () => {
     expect(store.canUndo()).toBe(true);
     expect(store.document()?.tables[0].x).toBe(80);
     expect(store.document()?.tables[0].y).toBe(40);
+  });
+
+  it('keeps panel column properties synchronized with the DSL source line', () => {
+    store.setDocument(documentWithDsl());
+    store.updateColumnProperties('t1', 'c2', {
+      unique: true,
+      comment: 'login',
+      columnMeta: {
+        foreignKey: true,
+        metadata: { propertyDefault: 'yes' },
+      },
+    });
+
+    const document = store.document()!;
+    const column = document.tables[0].columns[1];
+    expect(column.unique).toBe(true);
+    expect(column.comment).toBe('login');
+    expect(document.canvas.columnMeta?.['c2']).toMatchObject({
+      foreignKey: true,
+      metadata: { propertyDefault: 'yes' },
+    });
+    const line = document.canvas.dslText!.split('\n')[2];
+    expect(line).toContain('fk');
+    expect(line).toContain('unique');
+    expect(line).toContain('propertyDefault: yes');
+    expect(line).toContain('// login');
+  });
+
+  it('reorders both canonical columns and their DSL source lines', () => {
+    store.setDocument(documentWithDsl());
+    store.reorderColumn('t1', 'c2', -1);
+
+    const document = store.document()!;
+    expect(document.tables[0].columns.map((column) => column.name)).toEqual(['email', 'id']);
+    expect(document.tables[0].columns.map((column) => column.ordinal)).toEqual([0, 1]);
+    const lines = document.canvas.dslText!.split('\n');
+    expect(lines[1]).toContain('email');
+    expect(lines[2]).toContain('id');
+    expect(document.canvas.sourceMap?.columns['c2'].line).toBe(2);
+    expect(document.canvas.sourceMap?.columns['c1'].line).toBe(3);
+  });
+
+  it('updates the canonical column model when DSL text is edited', () => {
+    store.setDocument(documentWithDsl());
+    store.applyDslText(
+      'users {\n  id BIGINT pk identity\n  email VARCHAR(100) not null default now() // login\n}',
+    );
+
+    const email = store.document()!.tables[0].columns[1];
+    expect(email.dataType).toBe('VARCHAR(100)');
+    expect(email.typeArgs).toEqual({ length: 100 });
+    expect(email.nullable).toBe(false);
+    expect(email.defaultValue).toBe('now()');
+    expect(email.comment).toBe('login');
+  });
+
+  it('retains the last valid diagram and diagnostics for incomplete DSL', () => {
+    store.setDocument(documentWithDsl());
+    const invalid = 'users {\n  id BIGINT pk\n  ???\n}';
+    store.applyDslText(invalid);
+
+    const document = store.document()!;
+    expect(document.tables).toHaveLength(1);
+    expect(document.canvas.dslText).toBe(invalid);
+    expect(document.canvas.diagnostics?.some((item) => item.severity === 'error')).toBe(true);
+    expect(document.canvas.sourceMap).toBeUndefined();
+  });
+
+  it('persists column properties through save and reload', async () => {
+    store.setDocument(documentWithDsl());
+    store.updateColumnProperties('t1', 'c2', {
+      unique: true,
+      columnMeta: { metadata: { propertyComment: 'yes' } },
+    });
+    const saved = { ...store.document()!, revision: 2 };
+    service.updateDiagram.mockReturnValue(of(saved));
+
+    expect(await store.save()).toBe(true);
+    store.setDocument(saved);
+
+    const reloaded = store.document()!.tables[0].columns[1];
+    expect(reloaded.unique).toBe(true);
+    expect(store.document()!.canvas.columnMeta?.['c2']?.metadata['propertyComment']).toBe('yes');
   });
 });

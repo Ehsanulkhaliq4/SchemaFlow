@@ -1,5 +1,6 @@
 import type { DiagramDocumentDto, RelationshipDto, TableDto } from '../../core/api/api.models';
 import {
+  addColumn,
   addRelationship,
   addTable,
   emptyDocument,
@@ -7,9 +8,13 @@ import {
   newColumn,
   newId,
   newRelationship,
+  nextColumnOrdinal,
   removeColumn,
   removeTable,
+  reorderColumn,
   setLayout,
+  updateColumn,
+  updateColumnProperties,
   updateRelationship,
   visibleRelationships,
 } from './diagram.commands';
@@ -168,5 +173,50 @@ describe('diagram commands', () => {
     const laidOut = setLayout(document, { 'table-a': { x: 10, y: 20 } });
     expect(laidOut.tables[0].x).toBe(10);
     expect(laidOut.tables[1].x).toBe(400);
+  });
+
+  it('renumbers ordinals after a column delete before allocating the next one', () => {
+    const withThird = addColumn(documentWithTables(), 'table-a', {
+      ...newColumn(2),
+      id: 'col-a-age',
+      name: 'age',
+    });
+    const removed = removeColumn(withThird, 'table-a', 'col-a-email');
+
+    expect(removed.tables[0].columns.map((column) => column.ordinal)).toEqual([0, 1]);
+    expect(nextColumnOrdinal(removed.tables[0])).toBe(2);
+  });
+
+  it('applies multiple column properties in one immutable command', () => {
+    const base = documentWithTables();
+    const next = updateColumnProperties(base, 'table-a', 'col-a-email', {
+      unique: true,
+      columnMeta: { foreignKey: true, metadata: { comment: 'login' } },
+    });
+    const column = next.tables[0].columns[1];
+
+    expect(column.unique).toBe(true);
+    expect(next.canvas.columnMeta?.['col-a-email']).toEqual({
+      foreignKey: true,
+      metadata: { comment: 'login' },
+      comment: null,
+    });
+    expect(base.tables[0].columns[1].unique).toBe(false);
+  });
+
+  it('reorders columns without leaving a duplicate or missing ordinal', () => {
+    const base = documentWithTables();
+    const moved = reorderColumn(base, 'table-a', 'col-a-email', -1);
+
+    expect(moved.tables[0].columns.map((column) => column.name)).toEqual(['email', 'id']);
+    expect(moved.tables[0].columns.map((column) => column.ordinal)).toEqual([0, 1]);
+    expect(reorderColumn(base, 'table-a', 'col-a-email', 1)).toBe(base);
+  });
+
+  it('derives SQL type arguments when a data type changes', () => {
+    const next = updateColumn(documentWithTables(), 'table-a', 'col-a-email', {
+      dataType: 'NUMERIC(5,2)',
+    });
+    expect(next.tables[0].columns[1].typeArgs).toEqual({ precision: 5, scale: 2 });
   });
 });

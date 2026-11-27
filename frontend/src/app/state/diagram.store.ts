@@ -49,6 +49,7 @@ import type { ColumnPropertyPatch } from '../features/diagram/diagram.commands';
 import { repairRelationships } from '../features/diagram/relationship-edges';
 import {
   applyDsl,
+  patchDslColumnOrder,
   patchDslText,
   regenerateDslFromDocument,
   semanticSignature,
@@ -439,7 +440,7 @@ export const DiagramStore = signalStore(
       store.execute('Duplicate table', (document) => {
         const result = duplicateTable(document, id);
         copiedId = result.id;
-        return regenerateDslFromDocument(result.document);
+        return result.document === document ? document : regenerateDslFromDocument(result.document);
       });
       if (copiedId) {
         store.select({ kind: 'table', id: copiedId });
@@ -485,22 +486,20 @@ export const DiagramStore = signalStore(
       columnId: string,
       patch: ColumnPropertyPatch,
     ): void {
-      store.execute('Edit column properties', (document) =>
-        patchDslText(updateColumnProperties(document, tableId, columnId, patch), {
-          kind: 'column',
-          tableId,
-          id: columnId,
-        }),
-      );
+      store.execute('Edit column properties', (document) => {
+        const next = updateColumnProperties(document, tableId, columnId, patch);
+        return next === document
+          ? document
+          : patchDslText(next, { kind: 'column', tableId, id: columnId });
+      });
     },
     reorderColumn(tableId: string, columnId: string, direction: -1 | 1): void {
-      store.execute('Reorder column', (document) =>
-        patchDslText(reorderColumn(document, tableId, columnId, direction), {
-          kind: 'column',
-          tableId,
-          id: columnId,
-        }),
-      );
+      store.execute('Reorder column', (document) => {
+        const next = reorderColumn(document, tableId, columnId, direction);
+        return next === document
+          ? document
+          : patchDslColumnOrder(next, tableId, columnId, direction);
+      });
     },
     deleteColumn(tableId: string, columnId: string): void {
       store.execute('Delete column', (document) =>
@@ -510,9 +509,10 @@ export const DiagramStore = signalStore(
     },
     addRelationship(relationship: RelationshipDto): void {
       const before = store.document();
-      store.execute('Add relationship', (document) =>
-        regenerateDslFromDocument(addRelationship(document, relationship)),
-      );
+      store.execute('Add relationship', (document) => {
+        const next = addRelationship(document, relationship);
+        return next === document ? document : regenerateDslFromDocument(next);
+      });
       // A rejected duplicate must not leave an inspector selection pointing at a
       // relationship that was never added to canonical state.
       if (before && store.document() !== before) {
@@ -520,9 +520,10 @@ export const DiagramStore = signalStore(
       }
     },
     updateRelationship(id: string, patch: Partial<Omit<RelationshipDto, 'id'>>): void {
-      store.execute('Edit relationship', (document) =>
-        patchDslText(updateRelationship(document, id, patch), { kind: 'relationship', id }),
-      );
+      store.execute('Edit relationship', (document) => {
+        const next = updateRelationship(document, id, patch);
+        return next === document ? document : patchDslText(next, { kind: 'relationship', id });
+      });
     },
     deleteRelationship(id: string): void {
       store.execute('Delete relationship', (document) =>
