@@ -243,12 +243,12 @@ public class ExcelExportService {
             SheetTemplate template,
             List<ExportTableModel> tables) {
         int rowIndex = 1;
+        int serial = 1;
         for (ExportTableModel table : tables) {
             if (table.columns().isEmpty()) {
                 continue;
             }
             int start = rowIndex;
-            int serial = 1;
             Map<String, Object> tableValues = nested(table.metadata());
             for (ExportColumnModel column : table.columns()) {
                 Row row = sheet.createRow(rowIndex++);

@@ -82,12 +82,19 @@ describe('PropertiesPanel contextual editing', () => {
     panel.onTableService('service-2');
     panel.onTableIcon(event('table'));
     panel.onTableColor(event('#ff0000'));
+    panel.onTableColorValue('#8b5cf6');
+    const invalidColorInput = document.createElement('input');
+    invalidColorInput.value = 'blue';
+    panel.onTableColor({ target: invalidColorInput } as unknown as Event);
     panel.onTableCollapsed(true);
     panel.duplicateTable();
 
     expect(calls.assignTableToService).toHaveBeenCalledWith('table-1', 'service-2');
     expect(calls.updateTableMeta).toHaveBeenCalledWith('table-1', { icon: 'table' });
     expect(calls.updateTableMeta).toHaveBeenCalledWith('table-1', { color: '#ff0000' });
+    expect(calls.updateTableMeta).toHaveBeenCalledWith('table-1', { color: '#8b5cf6' });
+    expect(invalidColorInput.validationMessage).toContain('6-digit hex color');
+    expect(calls.updateTableMeta).not.toHaveBeenCalledWith('table-1', { color: 'blue' });
     expect(calls.updateTableMeta).toHaveBeenCalledWith('table-1', { collapsed: true });
     expect(calls.duplicateTable).toHaveBeenCalledWith('table-1');
   });
@@ -124,12 +131,14 @@ describe('PropertiesPanel contextual editing', () => {
     panel.onServiceName(event('ACCOUNT DB'));
     panel.onServiceIcon(event('account_circle'));
     panel.onServiceColor(event('#ff0000'));
+    panel.onServiceColorValue('#14b8a6');
     panel.onServiceCollapsed(true);
     panel.deleteService();
 
     expect(calls.updateServiceGroup).toHaveBeenCalledWith('service-1', { name: 'ACCOUNT DB' });
     expect(calls.updateServiceGroup).toHaveBeenCalledWith('service-1', { icon: 'account_circle' });
     expect(calls.updateServiceGroup).toHaveBeenCalledWith('service-1', { color: '#ff0000' });
+    expect(calls.updateServiceGroup).toHaveBeenCalledWith('service-1', { color: '#14b8a6' });
     expect(calls.updateServiceGroup).toHaveBeenCalledWith('service-1', { collapsed: true });
     expect(calls.deleteServiceGroup).toHaveBeenCalledWith('service-1');
   });

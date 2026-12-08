@@ -567,6 +567,77 @@ export type ColumnPropertyPatch = Partial<Omit<ColumnDto, 'id' | 'ordinal'>> & {
 };
 
 /** Applies column flags, values and canvas metadata as one undoable command. */
+function syncForeignKeyRelationship(
+  document: DiagramDocumentDto,
+  tableId: string,
+  columnId: string,
+  mode: 'sync' | 'clear' | 'none',
+): DiagramDocumentDto {
+  if (mode === 'none') {
+    return syncForeignKeyFlags(document);
+  }
+
+  const meta = document.canvas.columnMeta?.[columnId];
+  const foreignKey = meta?.foreignKey === true;
+  const referencesTable = meta?.metadata?.['referencesTable'] ?? null;
+  const referencesColumn = meta?.metadata?.['referencesColumn'] ?? null;
+  const targetTable = referencesTable
+    ? document.tables.find((table) => table.id === referencesTable) ?? null
+    : null;
+  const targetColumn = targetTable && referencesColumn
+    ? targetTable.columns.find((column) => column.id === referencesColumn) ?? null
+    : null;
+
+  const existing = document.relationships.filter(
+    (relationship) =>
+      relationship.kind === 'DATABASE' &&
+      relationship.sourceTableId === tableId &&
+      relationship.sourceColumnId === columnId,
+  );
+
+  // Explicit clear, or FK turned off.
+  if (mode === 'clear' || !foreignKey) {
+    if (existing.length === 0) {
+      return syncForeignKeyFlags(document);
+    }
+    return syncForeignKeyFlags({
+      ...document,
+      relationships: document.relationships.filter((relationship) => !existing.includes(relationship)),
+    });
+  }
+
+  // FK is on but reference is incomplete: don't destroy existing edges yet.
+  if (!targetTable || !targetColumn) {
+    return syncForeignKeyFlags(document);
+  }
+
+  const match = existing.find(
+    (relationship) =>
+      relationship.targetTableId === targetTable.id && relationship.targetColumnId === targetColumn.id,
+  );
+  let relationships = document.relationships.filter(
+    (relationship) => !existing.includes(relationship) || relationship === match,
+  );
+
+  if (!match) {
+    const replacement = newRelationship(tableId, columnId, targetTable.id, targetColumn.id);
+    if (
+      !isDuplicateConnection(
+        { ...document, relationships },
+        replacement.sourceTableId,
+        replacement.sourceColumnId,
+        replacement.targetTableId,
+        replacement.targetColumnId,
+        replacement.kind,
+      )
+    ) {
+      relationships = [...relationships, replacement];
+    }
+  }
+
+  return syncForeignKeyFlags({ ...document, relationships });
+}
+
 export function updateColumnProperties(
   document: DiagramDocumentDto,
   tableId: string,
@@ -582,6 +653,14 @@ export function updateColumnProperties(
   }
 
   let next = Object.keys(columnPatch).length > 0 ? updateColumn(document, tableId, columnId, columnPatch) : document;
+  const touchedFk =
+    metaPatch?.foreignKey !== undefined ||
+    metaPatch?.metadata?.['referencesTable'] !== undefined ||
+    metaPatch?.metadata?.['referencesColumn'] !== undefined;
+  const clearedFk =
+    metaPatch?.foreignKey === false ||
+    metaPatch?.metadata?.['referencesTable'] === null ||
+    metaPatch?.metadata?.['referencesColumn'] === null;
   if (metaPatch && (metaPatch.foreignKey !== undefined || metaPatch.metadata)) {
     const existing = next.canvas.columnMeta?.[columnId] ?? {
       foreignKey: false,
@@ -611,7 +690,7 @@ export function updateColumnProperties(
       },
     };
   }
-  return next;
+  return syncForeignKeyRelationship(next, tableId, columnId, !touchedFk ? 'none' : clearedFk ? 'clear' : 'sync');
 }
 
 /** Moves a column one position and keeps ordinals contiguous. */

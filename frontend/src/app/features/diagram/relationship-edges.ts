@@ -21,6 +21,20 @@ export interface RelationshipEdgeSpec {
   color: string;
 }
 
+export function relationshipIdsForMovedTables(
+  specs: RelationshipEdgeSpec[],
+  movedTableIds: ReadonlySet<string>,
+): Set<string> {
+  return new Set(
+    specs
+      .filter(
+        (spec) =>
+          movedTableIds.has(spec.sourceTableId) || movedTableIds.has(spec.targetTableId),
+      )
+      .map((spec) => spec.id),
+  );
+}
+
 export interface SanitizedRelationships {
   relationships: RelationshipDto[];
   removedIds: string[];
@@ -70,7 +84,8 @@ export function canonicalRelationshipKey(relationship: ConnectionFields): string
 }
 
 export function relationshipColor(relationship: RelationshipDto): string {
-  return relationship.kind === 'DATABASE' ? '#3fb950' : '#f0883e';
+  // Database FKs are solid blue; application joins are amber and dashed.
+  return relationship.kind === 'DATABASE' ? '#3f51b5' : '#f59e0b';
 }
 
 export function relationshipLabel(

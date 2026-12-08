@@ -1,54 +1,84 @@
 <div class="auth-shell">
-  <mat-card class="auth-card" appearance="outlined">
-    <mat-card-header>
-      <mat-card-title>Create account</mat-card-title>
-      <mat-card-subtitle>Start designing database schemas visually</mat-card-subtitle>
-    </mat-card-header>
+  <nav class="auth-nav">
+    <div class="auth-nav-brand">
+      <span class="auth-nav-logo" aria-hidden="true">
+        <mat-icon>schema</mat-icon>
+      </span>
+      <span class="auth-nav-name">ER Studio</span>
+      <span class="auth-nav-tag">Design workspace</span>
+    </div>
+    <div class="auth-nav-links">
+      <a mat-button routerLink="/login" class="auth-nav-link">Sign in</a>
+      <a mat-flat-button color="primary" routerLink="/register" class="auth-nav-cta active">Create account</a>
+    </div>
+  </nav>
 
-    <mat-card-content>
-      <form [formGroup]="form" (ngSubmit)="submit()">
-        <mat-form-field appearance="outline" class="full-width">
-          <mat-label>Display name</mat-label>
-          <input matInput formControlName="displayName" autocomplete="name" />
-          @if (form.controls.displayName.hasError('required')) {
-            <mat-error>Display name is required</mat-error>
+  <div class="auth-content">
+    <div class="auth-hero">
+      <p class="auth-eyebrow">Start your workspace</p>
+      <h1>Build your schema library.</h1>
+      <p class="auth-hero-copy">
+        Create an account to design ER diagrams, keep DSL and canvas in sync, and export with confidence.
+      </p>
+      <div class="auth-hero-points">
+        <span><mat-icon>auto_awesome</mat-icon> Visual + DSL sync</span>
+        <span><mat-icon>hub</mat-icon> Relationship clarity</span>
+        <span><mat-icon>shield</mat-icon> Secure workspace</span>
+      </div>
+    </div>
+
+    <mat-card class="auth-card" appearance="outlined">
+      <mat-card-header>
+        <div class="auth-card-badge"><mat-icon>person_add</mat-icon></div>
+        <mat-card-title>Create account</mat-card-title>
+        <mat-card-subtitle>Start designing database schemas visually</mat-card-subtitle>
+      </mat-card-header>
+
+      <mat-card-content>
+        <form [formGroup]="form" (ngSubmit)="submit()">
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Display name</mat-label>
+            <input matInput formControlName="displayName" autocomplete="name" />
+            @if (form.controls.displayName.hasError('required')) {
+              <mat-error>Display name is required</mat-error>
+            }
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Email</mat-label>
+            <input matInput type="email" formControlName="email" autocomplete="username" />
+            @if (form.controls.email.hasError('email')) {
+              <mat-error>Enter a valid email</mat-error>
+            }
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Password</mat-label>
+            <input matInput type="password" formControlName="password" autocomplete="new-password" />
+            <mat-hint>At least 8 characters</mat-hint>
+            @if (form.controls.password.hasError('minlength')) {
+              <mat-error>Password must be at least 8 characters</mat-error>
+            }
+          </mat-form-field>
+
+          @if (error()) {
+            <div class="auth-error" role="alert">{{ error() }}</div>
           }
-        </mat-form-field>
 
-        <mat-form-field appearance="outline" class="full-width">
-          <mat-label>Email</mat-label>
-          <input matInput type="email" formControlName="email" autocomplete="username" />
-          @if (form.controls.email.hasError('email')) {
-            <mat-error>Enter a valid email</mat-error>
-          }
-        </mat-form-field>
+          <button mat-flat-button color="primary" type="submit" class="full-width auth-submit" [disabled]="loading()">
+            @if (loading()) {
+              <mat-spinner diameter="18" />
+            } @else {
+              Create account
+            }
+          </button>
+        </form>
+      </mat-card-content>
 
-        <mat-form-field appearance="outline" class="full-width">
-          <mat-label>Password</mat-label>
-          <input matInput type="password" formControlName="password" autocomplete="new-password" />
-          <mat-hint>At least 8 characters</mat-hint>
-          @if (form.controls.password.hasError('minlength')) {
-            <mat-error>Password must be at least 8 characters</mat-error>
-          }
-        </mat-form-field>
-
-        @if (error()) {
-          <div class="auth-error" role="alert">{{ error() }}</div>
-        }
-
-        <button mat-flat-button color="primary" type="submit" class="full-width" [disabled]="loading()">
-          @if (loading()) {
-            <mat-spinner diameter="18" />
-          } @else {
-            Create account
-          }
-        </button>
-      </form>
-    </mat-card-content>
-
-    <mat-card-actions>
-      <span>Already registered?</span>
-      <a routerLink="/login">Sign in</a>
-    </mat-card-actions>
-  </mat-card>
+      <mat-card-actions>
+        <span>Already registered?</span>
+        <a routerLink="/login">Sign in</a>
+      </mat-card-actions>
+    </mat-card>
+  </div>
 </div>

@@ -25,7 +25,7 @@ import { DiagramStore } from '../../state/diagram.store';
       [style.--table-color]="meta()?.color || table().fillColor || '#60a5fa'"
     >
       <div class="table-header" (click)="selectTable($event)">
-        <span class="table-icon">{{ meta()?.icon || '▦' }}</span>
+        <mat-icon class="table-icon" aria-hidden="true">{{ meta()?.icon || 'table_chart' }}</mat-icon>
         <span class="table-title">
           <b>{{ table().name }}</b>
           @if (serviceName()) {
@@ -69,46 +69,46 @@ import { DiagramStore } from '../../state/diagram.store';
     .table {
       width: 100%;
       overflow: hidden;
-      border: 1px solid color-mix(in srgb, var(--table-color) 45%, #30363d);
-      border-radius: 10px;
-      background: #161b22;
-      color: #c9d1d9;
-      box-shadow: 0 10px 24px rgb(0 0 0 / 35%);
+      border: 1px solid color-mix(in srgb, var(--table-color) 45%, #b9c5d8);
+      border-radius: 8px;
+      background: #ffffff;
+      color: #1c2434;
+      box-shadow: 0 4px 12px rgb(30 45 75 / 12%);
       transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
       font-family: 'Inter', 'Segoe UI', sans-serif;
     }
-    .table:hover { border-color: var(--table-color); box-shadow: 0 14px 30px rgb(0 0 0 / 45%); }
-    .table.selected { border-color: #58a6ff; box-shadow: 0 0 0 2px rgb(88 166 255 / 35%), 0 14px 30px rgb(0 0 0 / 45%); }
-    .table.matched { border-color: #f0b429; }
-    .table.related { border-color: #58a6ff; box-shadow: 0 0 0 1px rgb(88 166 255 / 35%); }
+    .table:hover { border-color: var(--table-color); box-shadow: 0 8px 18px rgb(30 45 75 / 18%); }
+    .table.selected { border-color: #3f51b5; box-shadow: 0 0 0 2px rgb(63 81 181 / 20%), 0 8px 18px rgb(30 45 75 / 18%); }
+    .table.matched { border-color: #f59e0b; }
+    .table.related { border-color: #3f51b5; box-shadow: 0 0 0 1px rgb(63 81 181 / 22%); }
     .table-header {
       height: 34px;
       display: flex;
       align-items: center;
       gap: 8px;
       padding: 0 8px;
-      background: linear-gradient(90deg, color-mix(in srgb, var(--table-color) 26%, #1c2128), #1c2128);
-      border-bottom: 1px solid #30363d;
+      background: linear-gradient(90deg, color-mix(in srgb, var(--table-color) 88%, #3f51b5), var(--table-color));
+      border-bottom: 1px solid color-mix(in srgb, var(--table-color) 60%, #3f51b5);
       cursor: pointer;
     }
     .table-icon {
       display: grid;
       place-items: center;
-      min-width: 20px;
+      flex: 0 0 20px;
+      width: 20px;
       height: 20px;
       border-radius: 5px;
-      background: var(--table-color);
-      color: #0d1117;
-      font-size: 12px;
-      font-weight: 800;
+      background: rgb(255 255 255 / 22%);
+      color: #ffffff;
+      font-size: 15px;
     }
     .table-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1; }
-    .table-title b { font-size: 12px; color: #f0f6fc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .table-title small { color: #8b949e; font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
-    .column-count { font-size: 10px; color: #8b949e; border: 1px solid #30363d; border-radius: 8px; padding: 1px 5px; }
-    .icon-action { width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: #8b949e; cursor: pointer; display: grid; place-items: center; }
+    .table-title b { font-size: 12px; color: #ffffff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .table-title small { color: rgb(255 255 255 / 82%); font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+    .column-count { font-size: 10px; color: #ffffff; border: 1px solid rgb(255 255 255 / 35%); border-radius: 8px; padding: 1px 5px; background: rgb(255 255 255 / 14%); }
+    .icon-action { width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: rgb(255 255 255 / 88%); cursor: pointer; display: grid; place-items: center; }
     .icon-action mat-icon { font-size: 15px; width: 15px; height: 15px; }
-    .columns { padding: 2px 0; }
+    .columns { padding: 2px 0; background: #ffffff; }
     .column-row {
       height: 26px;
       display: flex;
@@ -118,24 +118,25 @@ import { DiagramStore } from '../../state/diagram.store';
       font-size: 11px;
       cursor: pointer;
       border-left: 2px solid transparent;
+      border-top: 1px solid #edf1f7;
     }
-    .column-row:hover { background: rgb(88 166 255 / 9%); }
-    .column-row.highlighted { background: rgb(88 166 255 / 17%); border-left-color: #58a6ff; }
-    .column-row.foreign .column-name { color: #7ee787; }
+    .column-row:hover { background: #f2f5ff; }
+    .column-row.highlighted { background: #e8eeff; border-left-color: #3f51b5; }
+    .column-row.foreign .column-name { color: #1e6f5c; }
     .key {
       min-width: 18px;
       font-size: 9px;
       font-weight: 800;
-      color: #6e7681;
+      color: #94a0b4;
       text-align: center;
     }
-    .key.pk { color: #f0b429; }
-    .key.fk { color: #7ee787; }
-    .key.unique:not(.pk) { color: #d2a8ff; }
-    .column-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e6edf3; }
-    .column-type { color: #8b949e; font-size: 10px; max-width: 82px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .default-mark, .required-mark { font-size: 10px; color: #8b949e; }
-    .required-mark { color: #ff7b72; }
+    .key.pk { color: #b8860b; }
+    .key.fk { color: #2563eb; }
+    .key.unique:not(.pk) { color: #7c4dff; }
+    .column-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1c2434; }
+    .column-type { color: #66738a; font-size: 10px; max-width: 82px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .default-mark, .required-mark { font-size: 10px; color: #8794aa; }
+    .required-mark { color: #d14343; }
   `,
 })
 export class TableNode {

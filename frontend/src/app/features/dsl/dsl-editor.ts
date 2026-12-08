@@ -52,7 +52,7 @@ function registerLanguage(monaco: MonacoApi): void {
   languageRegistered = true;
   monaco.languages.register({ id: 'erd-dsl', extensions: ['.erd', '.erdsl'] });
   monaco.languages.setLanguageConfiguration('erd-dsl', {
-    comments: { lineComment: '//' },
+    comments: { lineComment: '#' },
     brackets: [
       ['{', '}'],
       ['[', ']'],
@@ -154,31 +154,34 @@ function registerLanguage(monaco: MonacoApi): void {
       { range: model.getFullModelRange(), text: formatDsl(model.getValue()) },
     ],
   });
-  monaco.editor.defineTheme('erd-dark', {
-    base: 'vs-dark',
+  monaco.editor.defineTheme('erd-light', {
+    base: 'vs',
     inherit: true,
     rules: [
-      { token: 'comment', foreground: '6e7681', fontStyle: 'italic' },
-      { token: 'keyword', foreground: 'd2a8ff' },
-      { token: 'keyword.modifier', foreground: '79c0ff' },
-      { token: 'type', foreground: '7ee787' },
-      { token: 'string', foreground: 'a5d6ff' },
-      { token: 'number.hex', foreground: 'ffa657' },
-      { token: 'operator.relationship', foreground: '3fb950', fontStyle: 'bold' },
-      { token: 'operator.application', foreground: 'f0883e', fontStyle: 'bold' },
-      { token: 'identifier', foreground: 'c9d1d9' },
+      { token: 'comment', foreground: '7a8699', fontStyle: 'italic' },
+      { token: 'keyword', foreground: '6d4cc2' },
+      { token: 'keyword.modifier', foreground: '1f5fbf' },
+      { token: 'type', foreground: '1e7a4c' },
+      { token: 'string', foreground: '0b6b8a' },
+      { token: 'number.hex', foreground: 'b45309' },
+      { token: 'operator.relationship', foreground: '3f51b5', fontStyle: 'bold' },
+      { token: 'operator.application', foreground: 'd97706', fontStyle: 'bold' },
+      { token: 'identifier', foreground: '1f2a44' },
     ],
     colors: {
-      'editor.background': '#0d1117',
-      'editor.foreground': '#c9d1d9',
-      'editorLineNumber.foreground': '#484f58',
-      'editor.lineHighlightBackground': '#161b22',
-      'editor.selectionBackground': '#264f78',
-      'editor.inactiveSelectionBackground': '#264f7855',
-      'editorCursor.foreground': '#58a6ff',
-      'editorCursor.background': '#0d1117',
-      'editor.selectionHighlightBackground': '#264f7855',
-      'editorGutter.background': '#0d1117',
+      'editor.background': '#fbfdff',
+      'editor.foreground': '#1f2a44',
+      'editorLineNumber.foreground': '#8a97ad',
+      'editorLineNumber.activeForeground': '#3f51b5',
+      'editor.lineHighlightBackground': '#f0f5ff',
+      'editor.selectionBackground': '#d7e3ff',
+      'editor.inactiveSelectionBackground': '#e6ecf8',
+      'editorCursor.foreground': '#3f51b5',
+      'editorCursor.background': '#ffffff',
+      'editor.selectionHighlightBackground': '#e6ecf8',
+      'editorGutter.background': '#f6f9ff',
+      'editorWidget.background': '#ffffff',
+      'editorWidget.border': '#d7e1f0',
     },
   });
 }
@@ -224,32 +227,32 @@ function registerLanguage(monaco: MonacoApi): void {
   `,
   styles: `
     :host { display: block; width: 100%; height: 100%; min-height: 0; }
-    .dsl-editor { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; background: #0d1117; color: #c9d1d9; }
+    .dsl-editor { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; background: #fbfdff; color: #1f2a44; }
     .editor-toolbar {
       flex: 0 0 38px;
       display: flex;
       align-items: center;
       gap: 6px;
       padding: 0 8px;
-      border-bottom: 1px solid #30363d;
-      background: #161b22;
+      border-bottom: 1px solid #d7e1f0;
+      background: #ffffff;
       font-size: 11px;
     }
-    .editor-title { font-weight: 700; color: #f0f6fc; text-transform: uppercase; letter-spacing: 0.06em; }
-    .status { color: #8b949e; }
-    .status.has-errors { color: #ff7b72; }
+    .editor-title { font-weight: 700; color: #1a2b4c; text-transform: uppercase; letter-spacing: 0.06em; }
+    .status { color: #66738a; }
+    .status.has-errors { color: #d14343; }
     .spacer { flex: 1; }
-    .editor-toolbar button { color: #8b949e; }
-    .editor-body { position: relative; flex: 1 1 auto; min-height: 0; }
+    .editor-toolbar button { color: #3f51b5; }
+    .editor-body { position: relative; flex: 1 1 auto; min-height: 0; background: #fbfdff; }
     .monaco-host { position: absolute; inset: 0; pointer-events: auto; }
-    .loading { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 8px; background: #0d1117; color: #8b949e; pointer-events: none; }
-    .diagnostics { flex: 0 0 auto; max-height: 116px; overflow-y: auto; border-top: 1px solid #30363d; background: #161b22; }
-    .diagnostic { display: flex; gap: 8px; width: 100%; padding: 5px 10px; border: 0; background: transparent; color: #c9d1d9; text-align: left; font-size: 10px; cursor: pointer; }
-    .diagnostic:hover { background: rgb(88 166 255 / 10%); }
-    .diagnostic.error .line, .diagnostic.error .code { color: #ff7b72; }
-    .diagnostic .line, .diagnostic .code { color: #f0b429; font-weight: 700; }
-    .diagnostic .message { color: #8b949e; }
-    .erd-selected-line { background: rgb(88 166 255 / 12%); }
+    .loading { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 8px; background: #fbfdff; color: #66738a; pointer-events: none; }
+    .diagnostics { flex: 0 0 auto; max-height: 116px; overflow-y: auto; border-top: 1px solid #d7e1f0; background: #f7faff; }
+    .diagnostic { display: flex; gap: 8px; width: 100%; padding: 5px 10px; border: 0; background: transparent; color: #1f2a44; text-align: left; font-size: 10px; cursor: pointer; }
+    .diagnostic:hover { background: #edf2ff; }
+    .diagnostic.error .line, .diagnostic.error .code { color: #d14343; }
+    .diagnostic .line, .diagnostic .code { color: #b45309; font-weight: 700; }
+    .diagnostic .message { color: #66738a; }
+    .erd-selected-line { background: rgb(63 81 181 / 10%); }
   `,
 })
 export class DslEditor implements OnDestroy {
@@ -462,7 +465,7 @@ export class DslEditor implements OnDestroy {
       this.editor = monaco.editor.create(this.host.nativeElement, {
         value: initialText,
         language: 'erd-dsl',
-        theme: 'erd-dark',
+        theme: 'erd-light',
         automaticLayout: true,
         minimap: { enabled: false },
         fontSize: 13,
@@ -472,6 +475,8 @@ export class DslEditor implements OnDestroy {
         cursorStyle: 'line',
         cursorWidth: 2,
         editContext: false,
+        readOnly: false,
+        domReadOnly: false,
         lineNumbers: 'on',
         folding: true,
         renderLineHighlight: 'line',
@@ -482,6 +487,7 @@ export class DslEditor implements OnDestroy {
         bracketPairColorization: { enabled: true },
         quickSuggestions: true,
         suggestOnTriggerCharacters: true,
+        mouseWheelZoom: true,
         find: {
           addExtraSpaceOnTop: false,
           autoFindInSelection: 'never',
@@ -583,7 +589,7 @@ export class DslEditor implements OnDestroy {
           className: 'erd-selected-line',
           glyphMarginClassName: 'erd-selected-glyph',
           overviewRuler: {
-            color: '#58a6ff',
+            color: '#3f51b5',
             position: this.monaco.editor.OverviewRulerLane.Full,
           },
         },

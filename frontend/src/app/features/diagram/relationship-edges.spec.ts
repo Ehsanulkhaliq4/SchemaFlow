@@ -3,6 +3,7 @@ import { emptyDocument, newColumn, newRelationship } from './diagram.commands';
 import {
   edgeSignature,
   isDuplicateConnection,
+  relationshipIdsForMovedTables,
   relationshipEdgeSpecs,
   repairRelationships,
   sanitizeRelationships,
@@ -76,6 +77,32 @@ describe('relationship edge projection', () => {
       expect(specs[0].id).toBe(relationship.id);
       expect(edgeSignature(specs)).toBe(signature);
     }
+  });
+
+  it('identifies only relationships connected to moved tables for route refresh', () => {
+    const userRelation = newRelationship('users', 'users-id', 'user_roles', 'roles-user-id');
+    const roleRelation = newRelationship('user_roles', 'roles-id', 'users', 'users-email');
+    const unrelatedTable: TableDto = {
+      ...users,
+      id: 'organizations',
+      name: 'organizations',
+      columns: [{ ...newColumn(0, true), id: 'organizations-id', name: 'id' }],
+    };
+    const unrelatedRelation = newRelationship(
+      'users',
+      'users-email',
+      'organizations',
+      'organizations-id',
+    );
+    const base = document([userRelation, roleRelation, unrelatedRelation]);
+    const specs = relationshipEdgeSpecs(
+      { ...base, tables: [...base.tables, unrelatedTable] },
+      'ALL',
+    );
+
+    expect(relationshipIdsForMovedTables(specs, new Set(['user_roles']))).toEqual(
+      new Set([userRelation.id, roleRelation.id]),
+    );
   });
 
   it('blocks a duplicate physical connection but allows other columns between the same tables', () => {

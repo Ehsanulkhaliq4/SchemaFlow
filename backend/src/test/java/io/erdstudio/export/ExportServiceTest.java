@@ -215,6 +215,49 @@ class ExportServiceTest {
     }
 
     @Test
+    void excelExportNumbersEntitiesSequentiallyWithinEachWorksheet() throws Exception {
+        DiagramDocumentDto original = document();
+        UUID rolesId = id("2300");
+        List<TableDto> tables = new ArrayList<>(original.tables());
+        tables.add(table(rolesId, "roles", USER_SERVICE, List.of(
+                column(id("2301"), "id", "BIGINT", true, false))));
+        Map<String, Object> tableMeta = Map.of(
+                USERS.toString(), Map.of("serviceId", USER_SERVICE.toString()),
+                CONVERSATIONS.toString(), Map.of("serviceId", AI_SERVICE.toString()),
+                MESSAGES.toString(), Map.of("serviceId", AI_SERVICE.toString()),
+                rolesId.toString(), Map.of("serviceId", USER_SERVICE.toString()));
+        CanvasStateDto canvas = canvas(
+                List.of(service(USER_SERVICE, "USER-SERVICE DB"),
+                        service(AI_SERVICE, "AI-SERVICE DB")),
+                tableMeta, Map.of(), tables);
+        DiagramDocumentDto withRoles = new DiagramDocumentDto(
+                original.id(), original.projectId(), original.name(), original.description(),
+                original.databaseType(), original.revision(), canvas, tables, original.relationships());
+        ExportRequest request = request(withRoles, Map.of(
+                USER_SERVICE.toString(), "Ref Entities",
+                AI_SERVICE.toString(), "App Login"));
+        byte[] bytes = excel.generate(scoped(request), new ArrayList<>());
+
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            var sheet = workbook.getSheet("Ref Entities");
+            Map<String, Double> serialByEntity = new LinkedHashMap<>();
+            for (int row = 1; row <= sheet.getLastRowNum(); row++) {
+                var current = sheet.getRow(row);
+                if (current != null) {
+                    String entity = cell(current.getCell(4));
+                    var serialCell = current.getCell(0);
+                    if (!entity.isBlank() && serialCell != null
+                            && serialCell.getCellType() == org.apache.poi.ss.usermodel.CellType.NUMERIC) {
+                        serialByEntity.put(entity, serialCell.getNumericCellValue());
+                    }
+                }
+            }
+            assertEquals(1.0, serialByEntity.get("roles"), 0.0);
+            assertEquals(2.0, serialByEntity.get("users"), 0.0);
+        }
+    }
+
+    @Test
     void serviceMetadataSheetAndRequirementAreMappedWithoutSpuriousWarnings() {
         DiagramDocumentDto document = document();
         Map<String, Object> extra = new LinkedHashMap<>(extra(document));

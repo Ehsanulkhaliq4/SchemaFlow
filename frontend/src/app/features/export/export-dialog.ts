@@ -111,22 +111,26 @@ interface ExportServiceOption {
           }
         </div>
 
-        <div class="sheet-preview">
-          @for (sheet of excelPreview.sheets; track sheet.name) {
-            @if (sheet.entities.length > 0 || sheet.generated) {
-              <div class="sheet-card">
-                <div class="sheet-title">
-                  <b>{{ sheet.name }}</b>
-                  @if (sheet.generated) { <span class="pill">new</span> }
+        @if (selectedServices.size === 0) {
+          <p class="hint">Select at least one service to preview its worksheets.</p>
+        } @else {
+          <div class="sheet-preview">
+            @for (sheet of excelPreview.sheets; track sheet.name) {
+              @if (sheet.entities.length > 0 || sheet.generated) {
+                <div class="sheet-card">
+                  <div class="sheet-title">
+                    <b>{{ sheet.name }}</b>
+                    @if (sheet.generated) { <span class="pill">new</span> }
+                  </div>
+                  <small>{{ sheet.headers.join(' · ') }}</small>
+                  @for (entity of sheet.entities; track entity) {
+                    <span class="entity-chip">{{ entity }}</span>
+                  }
                 </div>
-                <small>{{ sheet.headers.join(' · ') }}</small>
-                @for (entity of sheet.entities; track entity) {
-                  <span class="entity-chip">{{ entity }}</span>
-                }
-              </div>
+              }
             }
-          }
-        </div>
+          </div>
+        }
       }
 
       @if (data.mode === 'SQL' && sqlPreview) {
@@ -185,40 +189,47 @@ interface ExportServiceOption {
   `,
   styles: `
     :host { display: block; width: min(1100px, 94vw); }
-    h2[mat-dialog-title] { display: flex; align-items: center; gap: 8px; }
-    .dialog-body { min-height: 420px; max-height: 68vh; color: #c9d1d9; }
-    .loading { display: flex; align-items: center; gap: 14px; padding: 40px; color: #8b949e; }
+    h2[mat-dialog-title] { display: flex; align-items: center; gap: 9px; color: #24345c; }
+    h2[mat-dialog-title] mat-icon { color: #465db6; }
+    .dialog-body { min-height: 420px; max-height: 68vh; color: #435371; }
+    .loading { display: flex; align-items: center; gap: 14px; padding: 28px; color: #6b7891; }
     .summary { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
-    .summary span { background: #161b22; border: 1px solid #30363d; border-radius: 999px; padding: 5px 12px; font-size: 12px; }
-    .summary b { color: #58a6ff; }
-    .issue { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 6px; margin: 6px 0; font-size: 12px; }
+    .summary span { background: #f5f7fc; border: 1px solid #e1e7f2; border-radius: 999px; padding: 5px 12px; font-size: 12px; }
+    .summary b { color: #3f51b5; }
+    .issue { display: flex; gap: 8px; align-items: flex-start; padding: 9px 11px; border: 1px solid transparent; border-radius: 10px; margin: 6px 0; font-size: 12px; }
     .issue mat-icon { font-size: 18px; width: 18px; height: 18px; }
-    .issue.error { background: #3d1418; color: #ffb4b4; }
-    .issue.warning { background: #3a2c10; color: #f0c674; }
+    .issue.error { background: #fff1f1; border-color: #f5d2d2; color: #a52c3b; }
+    .issue.warning { background: #fff8e9; border-color: #f0dfb8; color: #805600; }
     .acknowledge { display: flex; align-items: center; gap: 8px; padding: 8px 4px; font-size: 13px; }
-    .hint { color: #8b949e; font-size: 12px; }
-    h3 { font-size: 14px; margin: 18px 0 8px; color: #f0f6fc; }
+    .hint { color: #73809a; font-size: 12px; }
+    h3 { font-size: 14px; margin: 18px 0 8px; color: #28385f; }
     .service-list { display: grid; gap: 8px; }
     .service-row { display: grid; grid-template-columns: 42px 1fr 260px; align-items: center; gap: 8px;
-      background: #161b22; border: 1px solid #30363d; border-radius: 6px; padding: 6px 10px; }
+      background: #fff; border: 1px solid #e1e7f2; border-radius: 11px; padding: 7px 10px; }
     .service-info { display: flex; flex-direction: column; font-size: 13px; }
-    .service-info small { color: #8b949e; }
+    .service-info small { color: #7d89a0; }
     .sheet-preview { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-top: 14px; }
-    .sheet-card { background: #0d1117; border: 1px solid #30363d; border-radius: 6px; padding: 10px; }
+    .sheet-card { background: #f8faff; border: 1px solid #e1e7f2; border-radius: 11px; padding: 11px; }
     .sheet-title { display: flex; align-items: center; gap: 8px; }
-    .sheet-card small { display: block; color: #8b949e; margin: 4px 0 8px; }
-    .pill { background: #1f6feb; color: white; border-radius: 999px; padding: 1px 7px; font-size: 10px; }
-    .entity-chip { display: inline-block; background: #1c2128; border: 1px solid #30363d; border-radius: 4px;
-      padding: 2px 7px; margin: 2px; font-size: 11px; font-family: monospace; }
+    .sheet-card small { display: block; color: #73809a; margin: 4px 0 8px; }
+    .pill { background: #e7ecff; color: #3f51b5; border-radius: 999px; padding: 2px 8px; font-size: 10px; font-weight: 700; }
+    .entity-chip { display: inline-block; background: #fff; border: 1px solid #dfe6f2; border-radius: 6px;
+      padding: 3px 8px; margin: 2px; color: #40516f; font-size: 11px; font-family: monospace; }
     .sql-layout { display: grid; grid-template-columns: 260px 1fr; gap: 12px; }
     .file-list { display: grid; align-content: start; gap: 4px; }
     .file-item { display: flex; align-items: center; gap: 4px; width: 100%; border-radius: 6px; }
-    .file-item.active { background: #1f6feb33; }
+    .file-item.active { background: #eef2ff; }
     .file-select { flex: 1; justify-content: flex-start !important; text-align: left; min-width: 0; }
-    .file-item small { margin-left: auto; color: #8b949e; white-space: nowrap; }
-    .sql-preview { background: #0d1117; border: 1px solid #30363d; border-radius: 6px; overflow: hidden; }
-    .preview-head { display: flex; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid #30363d; font-size: 12px; }
-    .sql-preview pre { margin: 0; padding: 12px; max-height: 340px; overflow: auto; font-size: 11px; line-height: 1.5; color: #a5d6ff; }
+    .file-item small { margin-left: auto; color: #73809a; white-space: nowrap; }
+    .sql-preview { background: #f8faff; border: 1px solid #e1e7f2; border-radius: 10px; overflow: hidden; }
+    .preview-head { display: flex; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid #e1e7f2; font-size: 12px; }
+    .sql-preview pre { margin: 0; padding: 12px; max-height: 340px; overflow: auto; font-size: 11px; line-height: 1.5; color: #315a82; }
+    @media (max-width: 680px) {
+      .dialog-body { min-height: 0; }
+      .service-row { grid-template-columns: 36px minmax(0, 1fr); }
+      .service-row mat-select { grid-column: 2; }
+      .sql-layout { grid-template-columns: 1fr; }
+    }
   `,
 })
 export class ExportDialog implements OnInit {
@@ -236,6 +247,7 @@ export class ExportDialog implements OnInit {
   activeFileId: string | null = null;
   selectedServices = new Set<string>();
   sheetMappings: Record<string, string> = {};
+  private excelPreviewRequest = 0;
 
   async ngOnInit(): Promise<void> {
     try {
@@ -327,6 +339,12 @@ export class ExportDialog implements OnInit {
       this.selectedServices.delete(id);
     }
     if (this.data.mode === 'EXCEL') {
+      if (this.selectedServices.size === 0) {
+        this.excelPreviewRequest++;
+        this.loading = false;
+        this.error = null;
+        return;
+      }
       void this.refreshExcelPreview();
     }
   }
@@ -402,11 +420,23 @@ export class ExportDialog implements OnInit {
   }
 
   private async refreshExcelPreview(): Promise<void> {
+    const requestId = ++this.excelPreviewRequest;
+    this.loading = true;
     try {
-      this.excelPreview = await this.exportService.previewExcel(this.data.document, this.options());
-      this.error = null;
+      const preview = await this.exportService.previewExcel(this.data.document, this.options());
+      if (requestId === this.excelPreviewRequest) {
+        this.excelPreview = preview;
+        this.error = null;
+      }
     } catch (error) {
-      this.error = this.message(error);
+      if (requestId === this.excelPreviewRequest) {
+        this.excelPreview = null;
+        this.error = this.message(error);
+      }
+    } finally {
+      if (requestId === this.excelPreviewRequest) {
+        this.loading = false;
+      }
     }
   }
 

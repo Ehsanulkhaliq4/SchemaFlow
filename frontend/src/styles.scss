@@ -5,9 +5,14 @@ body {
 
 body {
   margin: 0;
-  font-family: Roboto, 'Helvetica Neue', sans-serif;
-  background: #f4f6fa;
+  font-family: Inter, Roboto, 'Helvetica Neue', sans-serif;
   color: #1c2434;
+  background:
+    radial-gradient(ellipse 900px 500px at 8% -10%, rgba(99, 130, 255, 0.18), transparent 60%),
+    radial-gradient(ellipse 700px 420px at 92% 0%, rgba(63, 81, 181, 0.12), transparent 55%),
+    linear-gradient(180deg, #f6f9ff 0%, #eef3fb 100%);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 * {
@@ -16,4 +21,43 @@ body {
 
 .app-fill {
   height: 100vh;
+}
+
+/* Polished scrollbars */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(63, 81, 181, 0.18);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(63, 81, 181, 0.34);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+/* Material menu glass treatment */
+.mat-mdc-menu-panel {
+  background: rgba(255, 255, 255, 0.82) !important;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 16px 40px rgba(31, 45, 78, 0.16), 0 2px 6px rgba(31, 45, 78, 0.06) !important;
+  border-radius: 14px !important;
+}
+
+.mat-mdc-dialog-container .mdc-dialog__surface {
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  border-radius: 18px !important;
+  box-shadow: 0 24px 60px rgba(31, 45, 78, 0.2) !important;
 }

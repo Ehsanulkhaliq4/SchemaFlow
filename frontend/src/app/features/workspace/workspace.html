@@ -1,17 +1,27 @@
 <div class="workspace app-fill">
   <mat-toolbar class="top-toolbar" color="primary">
-    <button mat-icon-button (click)="ui.toggleLeftSidebar()"
+    <button class="toolbar-icon" mat-icon-button (click)="ui.toggleLeftSidebar()"
             [color]="ui.leftSidebarOpen() ? 'primary' : 'default'"
-            matTooltip="Toggle explorer sidebar">
+            matTooltip="Toggle explorer sidebar" aria-label="Toggle explorer sidebar">
       <mat-icon>menu</mat-icon>
     </button>
-    <mat-icon class="brand-icon">schema</mat-icon>
-    <span class="brand">ER Studio</span>
+    <div class="brand-lockup">
+      <span class="brand-mark"><mat-icon class="brand-icon">schema</mat-icon></span>
+      <span class="brand-copy">
+        <span class="brand">ER Studio</span>
+        <small>SCHEMA DESIGN</small>
+      </span>
+    </div>
+    <mat-divider vertical class="toolbar-divider" />
 
     <button class="document-name" mat-button (click)="renameDiagram()"
-            matTooltip="Rename document and edit description">
+            matTooltip="Rename document and edit description" aria-label="Rename current diagram">
       <mat-icon>description</mat-icon>
-      <span>{{ diagram.document()?.name ?? 'Untitled diagram' }}</span>
+      <span class="document-copy">
+        <small>DIAGRAM</small>
+        <span>{{ diagram.document()?.name ?? 'Untitled diagram' }}</span>
+      </span>
+      <mat-icon class="edit-document">edit</mat-icon>
     </button>
     <span class="save-indicator" [class.dirty]="diagram.dirty()"
           [matTooltip]="diagram.error() ?? 'Diagram revision ' + (diagram.document()?.revision ?? 0)">
@@ -19,18 +29,19 @@
       {{ diagram.saving() ? 'Saving…' : diagram.dirty() ? 'Unsaved' : 'Saved' }}
     </span>
 
+    <mat-divider vertical class="toolbar-divider mode-divider" />
     <span class="mode-switch" role="group" aria-label="Workspace mode">
       <button mat-button [class.active]="ui.workspaceMode() === 'DOCUMENT'"
               (click)="setMode('DOCUMENT')" matTooltip="Document mode — DSL only">
-        <mat-icon>description</mat-icon> Document
+        <mat-icon>description</mat-icon><span class="mode-label">Document</span>
       </button>
       <button mat-button [class.active]="ui.workspaceMode() === 'BOTH'"
               (click)="setMode('BOTH')" matTooltip="Both — DSL and canvas side by side">
-        <mat-icon>compare</mat-icon> Both
+        <mat-icon>compare</mat-icon><span class="mode-label">Both</span>
       </button>
       <button mat-button [class.active]="ui.workspaceMode() === 'CANVAS'"
               (click)="setMode('CANVAS')" matTooltip="Canvas mode — diagram only">
-        <mat-icon>dashboard</mat-icon> Canvas
+        <mat-icon>dashboard</mat-icon><span class="mode-label">Canvas</span>
       </button>
     </span>
 
@@ -47,28 +58,35 @@
       }
     </label>
 
-    <button mat-icon-button (click)="undo()" [disabled]="!diagram.canUndo()" matTooltip="Undo (Ctrl+Z)">
+    <button mat-icon-button (click)="undo()" [disabled]="!diagram.canUndo()"
+            matTooltip="Undo (Ctrl+Z)" aria-label="Undo">
       <mat-icon>undo</mat-icon>
     </button>
-    <button mat-icon-button (click)="redo()" [disabled]="!diagram.canRedo()" matTooltip="Redo (Ctrl+Shift+Z)">
+    <button mat-icon-button (click)="redo()" [disabled]="!diagram.canRedo()"
+            matTooltip="Redo (Ctrl+Shift+Z)" aria-label="Redo">
       <mat-icon>redo</mat-icon>
     </button>
 
-    <button mat-button (click)="save()" [disabled]="!diagram.dirty()" matTooltip="Save diagram (Ctrl+S)">
-      <mat-icon>save</mat-icon>Save
+    <button class="save-action" mat-button (click)="save()" [disabled]="!diagram.dirty()"
+            matTooltip="Save diagram (Ctrl+S)" aria-label="Save diagram">
+      <mat-icon>save</mat-icon><span class="toolbar-label">Save</span>
     </button>
-    <button mat-button [matMenuTriggerFor]="exportMenu" matTooltip="Export the current document">
-      <mat-icon>file_download</mat-icon> Export
+    <button class="export-action" mat-button [matMenuTriggerFor]="exportMenu"
+            matTooltip="Export the current document" aria-label="Export the current diagram">
+      <mat-icon>file_download</mat-icon><span class="toolbar-label">Export</span>
     </button>
-    <button mat-button (click)="share()" matTooltip="Copy the workspace link">
-      <mat-icon>share</mat-icon> Share
+    <button mat-button (click)="share()" matTooltip="Copy the workspace link" aria-label="Share workspace">
+      <mat-icon>share</mat-icon><span class="toolbar-label">Share</span>
     </button>
-    <button mat-icon-button [matMenuTriggerFor]="settingsMenu" matTooltip="Workspace settings">
+    <button mat-icon-button [matMenuTriggerFor]="settingsMenu"
+            matTooltip="Workspace settings" aria-label="Workspace settings">
       <mat-icon>settings</mat-icon>
     </button>
-    <mat-divider vertical />
+    <mat-divider vertical class="toolbar-divider account-divider" />
     <span class="user-email">{{ auth.user()?.email ?? 'Loading…' }}</span>
-    <button mat-icon-button matTooltip="Sign out" (click)="logout()"><mat-icon>logout</mat-icon></button>
+    <button mat-icon-button matTooltip="Sign out" aria-label="Sign out" (click)="logout()">
+      <mat-icon>logout</mat-icon>
+    </button>
   </mat-toolbar>
 
   <mat-menu #exportMenu="matMenu">

@@ -791,9 +791,17 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
           column: pending.position.column,
         });
       }
-      columnMeta[source.column.id] = { ...columnMeta[source.column.id], foreignKey: true };
+      const existingMeta = columnMeta[source.column.id] ?? { foreignKey: false, metadata: {}, comment: source.column.comment };
+      columnMeta[source.column.id] = {
+        ...existingMeta,
+        foreignKey: true,
+        metadata: {
+          ...(existingMeta.metadata ?? {}),
+          referencesTable: target.table.id,
+          referencesColumn: target.column.id,
+        },
+      };
     }
-
     const relationshipKey = `${pending.kind}|${source.table.id}|${source.column.id}|${target.table.id}|${target.column.id}`;
     if (relationshipIds.has(relationshipKey)) {
       addDiagnostic({
@@ -864,6 +872,93 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
   services.forEach((service) => {
     service.tableIds = tables.filter((table) => table.serviceId === service.id).map((table) => table.id);
   });
+
+  // Synthesize relationships from column FK metadata (properties-panel flow).
+  // Explicit relationship lines win; this only fills missing edges.
+  const tableById = new Map(tables.map((table) => [table.id, table] as const));
+  for (const table of tables) {
+    for (const column of table.columns) {
+      const meta = columnMeta[column.id];
+      if (!meta?.foreignKey) {
+        continue;
+      }
+      const referencesTable = meta.metadata?.['referencestable'];
+      const referencesColumn = meta.metadata?.['referencescolumn'];
+      if (!referencesTable || !referencesColumn) {
+        continue;
+      }
+      const baseTargetTable = base?.tables.find((item) => item.id === referencesTable);
+      const nameMatches = baseTargetTable
+        ? tables.filter((item) => slug(item.name) === slug(baseTargetTable.name))
+        : [];
+      const serviceMatches = baseTargetTable?.serviceId
+        ? nameMatches.filter((item) => item.serviceId === baseTargetTable.serviceId)
+        : [];
+      const targetTable =
+        tableById.get(referencesTable) ??
+        (serviceMatches.length === 1
+          ? serviceMatches[0]
+          : nameMatches.length === 1
+            ? nameMatches[0]
+            : undefined);
+      const baseTargetColumn = baseTargetTable?.columns.find(
+        (item) => item.id === referencesColumn,
+      );
+      const targetColumn =
+        targetTable?.columns.find((item) => item.id === referencesColumn) ??
+        (baseTargetColumn
+          ? targetTable?.columns.find((item) => item.name === baseTargetColumn.name)
+          : undefined);
+      if (!targetTable || !targetColumn) {
+        addDiagnostic({
+          severity: 'warning',
+          code: 'UNKNOWN_FK_REFERENCE',
+          message: `Foreign key "${table.name}.${column.name}" references an unknown target column.`,
+          line: sourceMap.columns[column.id]?.line ?? 1,
+          column: 1,
+        });
+        continue;
+      }
+      const key = `DATABASE|${table.id}|${column.id}|${targetTable.id}|${targetColumn.id}`;
+      if (relationshipIds.has(key)) {
+        continue;
+      }
+      // Also respect an existing opposite-direction duplicate in base relationships.
+      const reverseKey = `DATABASE|${targetTable.id}|${targetColumn.id}|${table.id}|${column.id}`;
+      if (relationshipIds.has(reverseKey)) {
+        continue;
+      }
+      relationshipIds.add(key);
+      const relationshipId = baseRelationships.get(key) ?? deterministicId('relationship', key);
+      relationships.push({
+        id: relationshipId,
+        kind: 'DATABASE',
+        name: null,
+        cardinality: 'MANY_TO_ONE',
+        sourceTableId: table.id,
+        sourceColumnId: column.id,
+        targetTableId: targetTable.id,
+        targetColumnId: targetColumn.id,
+        sourceAlias: null,
+        targetAlias: null,
+        joinType: null,
+        constraintName: null,
+        onDelete: null,
+        onUpdate: null,
+        deferrable: false,
+        description: null,
+      });
+      relationshipMeta[relationshipId] = {
+        ...(relationshipMeta[relationshipId] ?? { metadata: {} }),
+        joinCondition: `${table.name}.${column.name} = ${targetTable.name}.${targetColumn.name}`,
+        sourceServiceId: table.serviceId ?? null,
+        targetServiceId: targetTable.serviceId ?? null,
+        warning: relationshipMeta[relationshipId]?.warning ?? null,
+        metadata: relationshipMeta[relationshipId]?.metadata ?? {},
+      };
+      sourceMap.relationships[relationshipId] = sourceMap.relationships[relationshipId] ?? sourceMap.columns[column.id] ?? { line: 1, column: 1 };
+    }
+  }
 
   const document: DiagramDocumentDto = base
     ? { ...base, tables, relationships }

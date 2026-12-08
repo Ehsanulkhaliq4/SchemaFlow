@@ -85,6 +85,31 @@ describe('diagram commands', () => {
     expect(twice.relationships).toHaveLength(1);
   });
 
+  it('creates a database relationship when FK properties reference a target column', () => {
+    let document = documentWithTables();
+    document = updateColumnProperties(document, 'table-b', 'col-b-id', {
+      columnMeta: { foreignKey: true, metadata: { referencesTable: 'table-a', referencesColumn: 'col-a-id' } },
+    });
+    expect(document.relationships).toHaveLength(1);
+    expect(document.relationships[0].kind).toBe('DATABASE');
+    expect(document.relationships[0].sourceTableId).toBe('table-b');
+    expect(document.relationships[0].sourceColumnId).toBe('col-b-id');
+    expect(document.relationships[0].targetTableId).toBe('table-a');
+    expect(document.relationships[0].targetColumnId).toBe('col-a-id');
+  });
+
+  it('removes the FK relationship when FK property is cleared', () => {
+    let document = documentWithTables();
+    document = updateColumnProperties(document, 'table-b', 'col-b-id', {
+      columnMeta: { foreignKey: true, metadata: { referencesTable: 'table-a', referencesColumn: 'col-a-id' } },
+    });
+    expect(document.relationships).toHaveLength(1);
+    document = updateColumnProperties(document, 'table-b', 'col-b-id', {
+      columnMeta: { foreignKey: false, metadata: { referencesTable: null, referencesColumn: null } },
+    });
+    expect(document.relationships).toHaveLength(0);
+  });
+
   it('prevents a kind change from duplicating an existing database relationship', () => {
     const database = newRelationship('table-a', 'col-a-id', 'table-b', 'col-b-id');
     const application: RelationshipDto = {

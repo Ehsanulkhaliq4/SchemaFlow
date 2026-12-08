@@ -5,6 +5,7 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import type {
@@ -50,6 +51,7 @@ const PROPERTY_MARKER = 'yes';
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatMenuModule,
     MatSelectModule,
     MatTooltipModule,
   ],
@@ -247,10 +249,35 @@ const PROPERTY_MARKER = 'yes';
           <mat-label>Icon</mat-label>
           <input matInput [value]="tableMeta()?.icon ?? ''" (change)="onTableIcon($event)" />
         </mat-form-field>
-        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>Color</mat-label>
-          <input matInput type="color" [value]="tableMeta()?.color ?? '#60a5fa'" (change)="onTableColor($event)" />
-        </mat-form-field>
+        <div class="color-field">
+          <button type="button" class="color-trigger" [matMenuTriggerFor]="tableColorMenu"
+                  aria-label="Choose table color" matTooltip="Choose table color">
+            <span class="color-swatch" [style.background-color]="tableMeta()?.color ?? '#60a5fa'"></span>
+            <span class="color-trigger-copy">
+              <small>Color</small>
+              <code>{{ tableMeta()?.color ?? '#60a5fa' }}</code>
+            </span>
+            <mat-icon>expand_more</mat-icon>
+          </button>
+          <mat-menu #tableColorMenu="matMenu" xPosition="before">
+            <div class="color-picker-menu" (click)="$event.stopPropagation()">
+              <span class="section-label">Table color</span>
+              <div class="color-palette" role="group" aria-label="Preset table colors">
+                @for (color of colorPalette; track color) {
+                  <button type="button" class="palette-swatch" [style.background-color]="color"
+                          [attr.aria-label]="'Use ' + color" [matTooltip]="color"
+                          (click)="onTableColorValue(color)"></button>
+                }
+              </div>
+              <label class="hex-color-label">
+                Custom hex
+                <input class="hex-color-input" type="text" inputmode="text" maxlength="7"
+                       pattern="#[0-9A-Fa-f]{6}" aria-label="Custom table color hex"
+                       [value]="tableMeta()?.color ?? '#60a5fa'" (change)="onTableColor($event)" />
+              </label>
+            </div>
+          </mat-menu>
+        </div>
       </div>
       <mat-checkbox [checked]="tableMeta()?.collapsed ?? false"
                     (change)="onTableCollapsed($event.checked)">
@@ -328,10 +355,35 @@ const PROPERTY_MARKER = 'yes';
           <mat-label>Icon</mat-label>
           <input matInput [value]="service.icon ?? ''" (change)="onServiceIcon($event)" />
         </mat-form-field>
-        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>Color</mat-label>
-          <input matInput type="color" [value]="service.color" (change)="onServiceColor($event)" />
-        </mat-form-field>
+        <div class="color-field">
+          <button type="button" class="color-trigger" [matMenuTriggerFor]="serviceColorMenu"
+                  aria-label="Choose service color" matTooltip="Choose service color">
+            <span class="color-swatch" [style.background-color]="service.color"></span>
+            <span class="color-trigger-copy">
+              <small>Color</small>
+              <code>{{ service.color }}</code>
+            </span>
+            <mat-icon>expand_more</mat-icon>
+          </button>
+          <mat-menu #serviceColorMenu="matMenu" xPosition="before">
+            <div class="color-picker-menu" (click)="$event.stopPropagation()">
+              <span class="section-label">Service color</span>
+              <div class="color-palette" role="group" aria-label="Preset service colors">
+                @for (color of colorPalette; track color) {
+                  <button type="button" class="palette-swatch" [style.background-color]="color"
+                          [attr.aria-label]="'Use ' + color" [matTooltip]="color"
+                          (click)="onServiceColorValue(color)"></button>
+                }
+              </div>
+              <label class="hex-color-label">
+                Custom hex
+                <input class="hex-color-input" type="text" inputmode="text" maxlength="7"
+                       pattern="#[0-9A-Fa-f]{6}" aria-label="Custom service color hex"
+                       [value]="service.color" (change)="onServiceColor($event)" />
+              </label>
+            </div>
+          </mat-menu>
+        </div>
       </div>
       <mat-checkbox [checked]="service.collapsed" (change)="onServiceCollapsed($event.checked)">
         Collapse group
@@ -364,28 +416,36 @@ const PROPERTY_MARKER = 'yes';
   styles: `
     :host {
       display: block;
-      padding: 12px;
+      padding: 14px;
       overflow-y: auto;
       font-size: 12px;
     }
 
     h4 {
-      margin: 0 0 10px;
+      margin: 0 0 12px;
+      padding-bottom: 10px;
       color: #3f51b5;
-      font-size: 13px;
+      font-size: 12px;
+      font-weight: 750;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.1em;
+      border-bottom: 1px solid rgba(63, 81, 181, 0.12);
+      background: linear-gradient(90deg, #3f51b5, #7986cb);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
     }
 
     mat-form-field {
       width: 100%;
-      margin-bottom: 6px;
+      margin-bottom: 8px;
       font-size: 12px;
     }
 
-    button {
+    button[mat-stroked-button] {
       margin: 4px 4px 4px 0;
       font-size: 12px;
+      border-radius: 10px !important;
     }
 
     .checks {
@@ -396,42 +456,50 @@ const PROPERTY_MARKER = 'yes';
     }
 
     .invariant {
-      padding: 8px;
-      margin-bottom: 8px;
-      border-radius: 4px;
-      background: #fff7e6;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      border-radius: 10px;
+      background: rgba(255, 247, 230, 0.9);
+      border: 1px solid rgba(245, 158, 11, 0.2);
       color: #8a5a00;
       font-size: 11px;
+      line-height: 1.5;
     }
 
     .relationship-info {
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      padding: 8px;
-      margin-bottom: 10px;
-      border: 1px solid #dfe5f0;
-      border-radius: 6px;
-      background: #f8faff;
+      gap: 5px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      border: 1px solid rgba(63, 81, 181, 0.12);
+      border-radius: 12px;
+      background: rgba(248, 250, 255, 0.85);
+      backdrop-filter: blur(6px);
       color: #40506b;
       font-size: 11px;
-      line-height: 1.4;
+      line-height: 1.45;
+      box-shadow: 0 2px 8px rgba(31, 45, 78, 0.04);
 
       b {
         display: inline-block;
-        min-width: 52px;
-        color: #66738a;
-        font-size: 10px;
+        min-width: 56px;
+        color: #6b7aa1;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
         text-transform: uppercase;
       }
 
       .warning {
         color: #b26a00;
+        margin-top: 2px;
       }
     }
 
     .appearance-row {
       display: flex;
+      align-items: flex-start;
       gap: 8px;
 
       mat-form-field {
@@ -440,40 +508,171 @@ const PROPERTY_MARKER = 'yes';
       }
     }
 
+    .color-field {
+      min-width: 0;
+      flex: 1 1 auto;
+      margin-bottom: 8px;
+    }
+
+    .color-trigger {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 56px;
+      padding: 8px;
+      border: 1px solid rgba(63, 81, 181, 0.28);
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.88);
+      color: #34415f;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .color-trigger:hover {
+      border-color: #3f51b5;
+      background: #f7f9ff;
+    }
+
+    .color-swatch {
+      flex: 0 0 24px;
+      width: 24px;
+      height: 24px;
+      border: 1px solid rgba(31, 45, 78, 0.2);
+      border-radius: 6px;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+    }
+
+    .color-trigger-copy {
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .color-trigger-copy small {
+      color: #66738a;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .color-trigger-copy code {
+      color: #34415f;
+      font-size: 10px;
+    }
+
+    .color-trigger mat-icon {
+      flex: 0 0 18px;
+      width: 18px;
+      height: 18px;
+      margin-left: auto;
+      color: #66738a;
+    }
+
+    .color-picker-menu {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+      width: 206px;
+      padding: 10px 12px;
+    }
+
+    .color-palette {
+      display: grid;
+      grid-template-columns: repeat(7, 22px);
+      justify-content: space-between;
+      gap: 8px 4px;
+    }
+
+    .palette-swatch {
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border: 1px solid rgba(31, 45, 78, 0.22);
+      border-radius: 7px;
+      cursor: pointer;
+    }
+
+    .palette-swatch:hover,
+    .palette-swatch:focus-visible {
+      outline: 2px solid #3f51b5;
+      outline-offset: 2px;
+    }
+
+    .hex-color-label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      color: #66738a;
+      font-size: 10px;
+      font-weight: 650;
+    }
+
+    .hex-color-input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 7px 9px;
+      border: 1px solid #d7e1f0;
+      border-radius: 8px;
+      color: #34415f;
+      background: rgba(255, 255, 255, 0.9);
+      font: 12px/1.2 monospace;
+    }
+
+    .hex-color-input:focus {
+      border-color: #6679ce;
+      outline: 3px solid rgba(63, 81, 181, 0.12);
+    }
+
     .action-row {
       display: flex;
       flex-wrap: wrap;
-      gap: 4px;
+      gap: 6px;
+      margin-top: 4px;
     }
 
     .meta-note {
-      margin: 8px 0;
+      margin: 10px 0;
+      padding: 8px 10px;
       color: #66738a;
       font-size: 11px;
+      background: rgba(63, 81, 181, 0.04);
+      border-radius: 8px;
     }
 
     .placeholder {
       color: #66738a;
       text-align: center;
-      padding: 24px 8px;
+      padding: 32px 10px;
     }
 
     .placeholder mat-icon {
-      font-size: 36px;
-      width: 36px;
-      height: 36px;
-      color: #b0bacb;
+      font-size: 40px;
+      width: 40px;
+      height: 40px;
+      color: #9aa8c4;
+      filter: drop-shadow(0 6px 12px rgba(63, 81, 181, 0.15));
+    }
+
+    .placeholder p {
+      line-height: 1.6;
     }
 
     .legend-note {
       margin-top: 24px;
       line-height: 2;
+      font-size: 11px;
+      color: #6b7aa1;
     }
 
     .line-solid,
     .line-dashed {
       display: inline-block;
-      width: 24px;
+      width: 28px;
       margin-right: 8px;
       vertical-align: middle;
       border-top: 2px solid #3f51b5;
@@ -484,10 +683,10 @@ const PROPERTY_MARKER = 'yes';
     }
 
     .section-label {
-      color: #66738a;
+      color: #5c6b86;
       font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 0.08em;
+      font-weight: 750;
+      letter-spacing: 0.1em;
       text-transform: uppercase;
     }
 
@@ -495,7 +694,9 @@ const PROPERTY_MARKER = 'yes';
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin: 14px 0 5px;
+      margin: 16px 0 8px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(63, 81, 181, 0.08);
     }
 
     .muted {
@@ -504,73 +705,96 @@ const PROPERTY_MARKER = 'yes';
     }
 
     .empty-list {
-      padding: 8px;
+      padding: 10px 8px;
+      text-align: center;
+      border: 1px dashed rgba(63, 81, 181, 0.14);
+      border-radius: 10px;
+      background: rgba(248, 250, 255, 0.6);
     }
 
     .property-chips {
       display: flex;
       flex-wrap: wrap;
-      gap: 4px;
-      margin: 3px 0 10px;
+      gap: 6px;
+      margin: 4px 0 12px;
     }
 
     .property-chip {
       display: inline-flex;
       align-items: center;
-      gap: 2px;
-      padding: 2px 6px;
-      border: 1px solid #c7d2fe;
-      border-radius: 12px;
-      background: #eef2ff;
-      color: #3730a3;
+      gap: 4px;
+      padding: 4px 8px;
+      border: 1px solid rgba(63, 81, 181, 0.22);
+      border-radius: 999px;
+      background: linear-gradient(180deg, rgba(238, 242, 255, 0.95), rgba(232, 237, 255, 0.9));
+      color: #3949ab;
       font-size: 10px;
+      font-weight: 600;
       cursor: pointer;
+      transition: all 150ms ease;
+      box-shadow: 0 1px 2px rgba(63, 81, 181, 0.06);
+    }
+
+    .property-chip:hover {
+      background: #fde8ec;
+      border-color: rgba(220, 80, 80, 0.25);
+      color: #b00020;
     }
 
     .property-chip mat-icon {
-      width: 12px;
-      height: 12px;
-      font-size: 12px;
+      width: 13px;
+      height: 13px;
+      font-size: 13px;
+      opacity: 0.8;
     }
 
     .property-fields {
       display: flex;
       flex-direction: column;
       gap: 4px;
-      padding: 6px 8px;
-      margin-bottom: 8px;
-      border: 1px solid #dfe5f0;
-      border-radius: 6px;
-      background: #f8faff;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+      border: 1px solid rgba(63, 81, 181, 0.1);
+      border-radius: 10px;
+      background: rgba(248, 250, 255, 0.8);
     }
 
     .column-list,
     .relationship-list {
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 4px;
     }
 
     .column-row {
       display: flex;
       align-items: center;
-      border: 1px solid #e1e7f0;
-      border-radius: 5px;
-      background: #fff;
+      border: 1px solid rgba(63, 81, 181, 0.1);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.8);
+      transition: all 150ms ease;
+      box-shadow: 0 1px 2px rgba(31, 45, 78, 0.02);
+    }
+
+    .column-row:hover {
+      border-color: rgba(63, 81, 181, 0.22);
+      box-shadow: 0 4px 10px rgba(63, 81, 181, 0.06);
+      transform: translateY(-1px);
     }
 
     .column-row.selected {
-      border-color: #3f51b5;
-      background: #f0f3ff;
+      border-color: rgba(63, 81, 181, 0.45);
+      background: linear-gradient(180deg, rgba(240, 243, 255, 0.95), rgba(232, 237, 255, 0.9));
+      box-shadow: 0 0 0 2px rgba(63, 81, 181, 0.08);
     }
 
     .column-main {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
       flex: 1 1 auto;
       min-width: 0;
-      padding: 5px 6px;
+      padding: 7px 8px;
       border: 0;
       background: transparent;
       color: inherit;
@@ -580,35 +804,44 @@ const PROPERTY_MARKER = 'yes';
     }
 
     .column-badge {
-      min-width: 20px;
+      min-width: 24px;
+      padding: 2px 4px;
+      border-radius: 6px;
+      background: rgba(63, 81, 181, 0.08);
       color: #3f51b5;
       font-size: 9px;
-      font-weight: 700;
+      font-weight: 750;
+      text-align: center;
     }
 
     .column-name {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      font-weight: 500;
+      color: #24324d;
     }
 
     .column-type {
       margin-left: auto;
-      color: #66738a;
+      color: #6b7aa1;
       font-size: 10px;
       white-space: nowrap;
+      font-family: ui-monospace, 'SF Mono', Menlo, monospace;
     }
 
     .row-actions {
       display: flex;
       flex: 0 0 auto;
+      padding-right: 2px;
     }
 
     .row-actions button {
-      width: 26px;
-      height: 26px;
+      width: 28px;
+      height: 28px;
       padding: 0;
       margin: 0;
+      border-radius: 8px !important;
     }
 
     .row-actions mat-icon {
@@ -620,33 +853,38 @@ const PROPERTY_MARKER = 'yes';
     .relationship-row {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
       width: 100%;
-      padding: 5px 6px;
-      border: 1px solid #e1e7f0;
-      border-radius: 5px;
-      background: #fff;
+      padding: 8px 10px;
+      border: 1px solid rgba(63, 81, 181, 0.1);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.8);
       color: inherit;
       font: inherit;
       text-align: left;
       cursor: pointer;
+      transition: all 150ms ease;
     }
 
     .relationship-row:hover {
-      background: #f8faff;
+      background: rgba(248, 250, 255, 0.95);
+      border-color: rgba(63, 81, 181, 0.24);
+      box-shadow: 0 4px 10px rgba(63, 81, 181, 0.06);
+      transform: translateY(-1px);
     }
 
     .rel-kind {
-      padding: 1px 4px;
-      border-radius: 3px;
-      background: #e8f0fe;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(63, 81, 181, 0.1);
       color: #3f51b5;
       font-size: 9px;
-      font-weight: 700;
+      font-weight: 750;
+      letter-spacing: 0.02em;
     }
 
     .rel-kind.app {
-      background: #fff3e0;
+      background: rgba(245, 158, 11, 0.14);
       color: #b26a00;
     }
 
@@ -655,17 +893,24 @@ const PROPERTY_MARKER = 'yes';
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      color: #34415f;
     }
 
     .rel-cardinality {
-      color: #8a95a8;
+      color: #7a869a;
       font-size: 9px;
+      font-weight: 600;
       white-space: nowrap;
     }
   `,
 })
 export class PropertiesPanel {
   readonly store = inject(DiagramStore);
+
+  readonly colorPalette = [
+    '#60a5fa', '#6366f1', '#8b5cf6', '#a855f7', '#ec4899', '#ef4444', '#f97316',
+    '#f59e0b', '#eab308', '#84cc16', '#22c55e', '#14b8a6', '#06b6d4', '#64748b',
+  ];
 
   readonly dataTypes: string[] = [
     'BIGINT', 'INTEGER', 'INT', 'SMALLINT', 'TINYINT',
@@ -778,8 +1023,16 @@ export class PropertiesPanel {
 
   onTableColor(event: Event): void {
     const id = this.store.selectedTable()?.id;
+    const color = this.validatedColor(event);
+    if (id && color) {
+      this.store.updateTableMeta(id, { color });
+    }
+  }
+
+  onTableColorValue(color: string): void {
+    const id = this.store.selectedTable()?.id;
     if (id) {
-      this.store.updateTableMeta(id, { color: this.value(event) ?? '#60a5fa' });
+      this.store.updateTableMeta(id, { color });
     }
   }
 
@@ -807,9 +1060,34 @@ export class PropertiesPanel {
 
   onServiceColor(event: Event): void {
     const id = this.store.selectedService()?.id;
-    if (id) {
-      this.store.updateServiceGroup(id, { color: this.value(event) ?? '#60a5fa' });
+    const color = this.validatedColor(event);
+    if (id && color) {
+      this.store.updateServiceGroup(id, { color });
     }
+  }
+
+  onServiceColorValue(color: string): void {
+    const id = this.store.selectedService()?.id;
+    if (id) {
+      this.store.updateServiceGroup(id, { color });
+    }
+  }
+
+  private validatedColor(event: Event): string | null {
+    const color = this.value(event);
+    const input = event.target;
+    if (!color || !/^#[\da-f]{6}$/i.test(color)) {
+      if (typeof HTMLInputElement !== 'undefined' && input instanceof HTMLInputElement) {
+        input.setCustomValidity('Enter a 6-digit hex color, for example #3f51b5.');
+        input.reportValidity();
+      }
+      return null;
+    }
+
+    if (typeof HTMLInputElement !== 'undefined' && input instanceof HTMLInputElement) {
+      input.setCustomValidity('');
+    }
+    return color.toLowerCase();
   }
 
   onServiceCollapsed(collapsed: boolean): void {

@@ -1,5 +1,6 @@
 import type { DiagramDocumentDto } from '../../core/api/api.models';
 import { emptyDocument } from '../diagram/diagram.commands';
+import { relationshipEdgeSpecs } from '../diagram/relationship-edges';
 import { MICROSERVICE_DSL } from './fixtures/microservice-architecture';
 import {
   applyDsl,
@@ -106,6 +107,84 @@ describe('DSL parser', () => {
       first.document.relationships.map((item) => item.id),
     );
     expect(second.sourceMap.tables[first.document.tables[0].id].line).toBe(3);
+  });
+
+  it('resolves FK metadata ids when top-level DSL tables belong to services in the base document', () => {
+    const tableId = '4c54f0a9-e913-4158-95e5-08b758aa228c';
+    const columnId = '67d0e8bb-e9ca-4a50-b9a6-e171f2cfe9ea';
+    const baseSource = [
+      'user {',
+      '  id BIGINT pk not null identity',
+      '  username VARCHAR(255) unique not null',
+      '  role_id VARCHAR(255) fk not null',
+      '}',
+      'user_roles {',
+      '  id BIGINT pk not null identity',
+      '  rolename VARCHAR(255) nullable',
+      '}',
+    ].join('\n');
+    const parsedBase = parseDsl(baseSource).document;
+    const [user, userRoles] = parsedBase.tables;
+    const roleColumn = userRoles.columns[0];
+    const base: DiagramDocumentDto = {
+      ...parsedBase,
+      tables: parsedBase.tables.map((table) =>
+        table.id === userRoles.id
+          ? {
+              ...table,
+              id: tableId,
+              columns: table.columns.map((column) =>
+                column.id === roleColumn.id ? { ...column, id: columnId } : column,
+              ),
+            }
+          : table,
+      ),
+      canvas: {
+        ...parsedBase.canvas,
+        tableMeta: {
+          ...parsedBase.canvas.tableMeta,
+          [user.id]: {
+            serviceId: 'service-users',
+            icon: null,
+            color: null,
+            collapsed: false,
+            metadata: {},
+            comment: null,
+          },
+          [tableId]: {
+            serviceId: 'service-roles',
+            icon: null,
+            color: null,
+            collapsed: false,
+            metadata: {},
+            comment: null,
+          },
+        },
+      },
+    };
+    const source = baseSource.replace(
+      'role_id VARCHAR(255) fk not null',
+      `role_id VARCHAR(255) fk not null [referencesTable: ${tableId}, referencesColumn: ${columnId}]`,
+    );
+
+    const result = parseDsl(source, { base });
+    const fk = result.document.tables
+      .find((table) => table.name === 'user')!
+      .columns.find((column) => column.name === 'role_id')!;
+    const target = result.document.tables.find((table) => table.name === 'user_roles')!;
+
+    expect(result.document.relationships).toHaveLength(1);
+    expect(result.document.relationships[0]).toMatchObject({
+      kind: 'DATABASE',
+      sourceTableId: result.document.tables.find((table) => table.name === 'user')!.id,
+      sourceColumnId: fk.id,
+      targetTableId: target.id,
+      targetColumnId: target.columns[0].id,
+    });
+    expect(relationshipEdgeSpecs(result.document, 'ALL')).toHaveLength(1);
+    expect(result.diagnostics.map((diagnostic) => diagnostic.code)).not.toContain(
+      'UNKNOWN_FK_REFERENCE',
+    );
   });
 
   it('round-trips through the serializer without dropping or duplicating semantics', () => {

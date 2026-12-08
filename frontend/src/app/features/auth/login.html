@@ -1,47 +1,141 @@
 <div class="auth-shell">
-  <mat-card class="auth-card" appearance="outlined">
-    <mat-card-header>
-      <mat-card-title>ER Studio</mat-card-title>
-      <mat-card-subtitle>Sign in to your design workspace</mat-card-subtitle>
-    </mat-card-header>
+  <nav class="auth-nav">
+    <div class="auth-nav-brand">
+      <span class="auth-nav-logo" aria-hidden="true">
+        <mat-icon>schema</mat-icon>
+      </span>
+      <span class="auth-nav-name">ER Studio</span>
+      <span class="auth-nav-tag">Design workspace</span>
+    </div>
+    <div class="auth-nav-links">
+      <a mat-button routerLink="/login" class="auth-nav-link active">Sign in</a>
+      <a mat-flat-button color="primary" routerLink="/register" class="auth-nav-cta">Create account</a>
+    </div>
+  </nav>
 
-    <mat-card-content>
-      <form [formGroup]="form" (ngSubmit)="submit()">
-        <mat-form-field appearance="outline" class="full-width">
-          <mat-label>Email</mat-label>
-          <input matInput type="email" formControlName="email" autocomplete="username" />
-          @if (form.controls.email.hasError('required')) {
-            <mat-error>Email is required</mat-error>
-          } @else if (form.controls.email.hasError('email')) {
-            <mat-error>Enter a valid email</mat-error>
+  <div class="auth-content">
+    <div class="auth-hero">
+      <p class="auth-eyebrow">Database design, made clear</p>
+      <h1>Model schemas with confidence.</h1>
+      <p class="auth-hero-copy">
+        Design tables, relationships, and service boundaries in a clean visual workspace backed by DSL.
+      </p>
+      <div class="auth-hero-points">
+        <span><mat-icon>auto_awesome</mat-icon> Visual + DSL sync</span>
+        <span><mat-icon>hub</mat-icon> Relationship clarity</span>
+        <span><mat-icon>download</mat-icon> Ready-to-export schemas</span>
+      </div>
+
+      <div class="auth-schema-preview" aria-hidden="true">
+        <div class="auth-preview-toolbar">
+          <span>Example schema</span>
+          <span class="auth-preview-label">ER diagram</span>
+        </div>
+        <svg class="auth-preview-diagram" viewBox="0 0 620 176" focusable="false">
+          <defs>
+            <pattern id="auth-preview-grid" width="18" height="18" patternUnits="userSpaceOnUse">
+              <circle cx="1" cy="1" r="1" fill="#cbd5ed" />
+            </pattern>
+            <linearGradient id="auth-preview-header" x1="0" x2="1" y1="0" y2="1">
+              <stop offset="0" stop-color="#3949ab" />
+              <stop offset="1" stop-color="#6574c8" />
+            </linearGradient>
+          </defs>
+          <rect width="620" height="176" rx="12" fill="#f7f9ff" />
+          <rect width="620" height="176" rx="12" fill="url(#auth-preview-grid)" />
+          <path d="M256 88h108" stroke="#5263b4" stroke-width="2" />
+          <circle cx="260" cy="88" r="4" fill="#5263b4" />
+          <path d="m356 81 8 7-8 7" fill="none" stroke="#5263b4" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" />
+          <g font-family="Inter, Arial, sans-serif">
+            <rect x="22" y="18" width="234" height="140" rx="10" fill="#fff"
+                  stroke="#cbd3eb" />
+            <path d="M32 18h214a10 10 0 0 1 10 10v23H22V28a10 10 0 0 1 10-10Z"
+                  fill="url(#auth-preview-header)" />
+            <text x="40" y="39" fill="#fff" font-size="12" font-weight="700">users</text>
+            <text x="230" y="39" fill="#dfe4ff" font-size="8" text-anchor="end">TABLE</text>
+            <path d="M22 78h234M22 105h234M22 132h234" stroke="#edf0f7" />
+            <text x="40" y="69" fill="#b8860b" font-size="9" font-weight="700">PK</text>
+            <text x="62" y="69" fill="#34425e" font-size="10">id</text>
+            <text x="240" y="69" fill="#8995a9" font-size="9" text-anchor="end">UUID</text>
+            <text x="40" y="96" fill="#5263b4" font-size="9" font-weight="700">@</text>
+            <text x="62" y="96" fill="#34425e" font-size="10">email</text>
+            <text x="240" y="96" fill="#8995a9" font-size="9" text-anchor="end">VARCHAR</text>
+            <text x="40" y="123" fill="#5263b4" font-size="9" font-weight="700">FK</text>
+            <text x="62" y="123" fill="#34425e" font-size="10">role_id</text>
+            <text x="240" y="123" fill="#8995a9" font-size="9" text-anchor="end">UUID</text>
+
+            <rect x="364" y="18" width="234" height="140" rx="10" fill="#fff"
+                  stroke="#cbd3eb" />
+            <path d="M374 18h214a10 10 0 0 1 10 10v23H364V28a10 10 0 0 1 10-10Z"
+                  fill="url(#auth-preview-header)" />
+            <text x="382" y="39" fill="#fff" font-size="12" font-weight="700">roles</text>
+            <text x="572" y="39" fill="#dfe4ff" font-size="8" text-anchor="end">TABLE</text>
+            <path d="M364 78h234M364 105h234M364 132h234" stroke="#edf0f7" />
+            <text x="382" y="69" fill="#b8860b" font-size="9" font-weight="700">PK</text>
+            <text x="404" y="69" fill="#34425e" font-size="10">id</text>
+            <text x="582" y="69" fill="#8995a9" font-size="9" text-anchor="end">UUID</text>
+            <text x="382" y="96" fill="#8995a9" font-size="9">Aa</text>
+            <text x="404" y="96" fill="#34425e" font-size="10">name</text>
+            <text x="582" y="96" fill="#8995a9" font-size="9" text-anchor="end">TEXT</text>
+            <text x="382" y="123" fill="#8995a9" font-size="9">Aa</text>
+            <text x="404" y="123" fill="#34425e" font-size="10">scope</text>
+            <text x="582" y="123" fill="#8995a9" font-size="9" text-anchor="end">TEXT</text>
+          </g>
+        </svg>
+        <div class="auth-preview-footer">
+          <span><i></i> 2 tables</span>
+          <span><i></i> 1 relationship</span>
+          <span class="preview-footer-sync">Canvas + DSL</span>
+        </div>
+      </div>
+    </div>
+
+    <mat-card class="auth-card" appearance="outlined">
+      <mat-card-header>
+        <div class="auth-card-badge"><mat-icon>lock</mat-icon></div>
+        <mat-card-title>Welcome back</mat-card-title>
+        <mat-card-subtitle>Sign in to your design workspace</mat-card-subtitle>
+      </mat-card-header>
+
+      <mat-card-content>
+        <form [formGroup]="form" (ngSubmit)="submit()">
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Email</mat-label>
+            <input matInput type="email" formControlName="email" autocomplete="username" />
+            @if (form.controls.email.hasError('required')) {
+              <mat-error>Email is required</mat-error>
+            } @else if (form.controls.email.hasError('email')) {
+              <mat-error>Enter a valid email</mat-error>
+            }
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Password</mat-label>
+            <input matInput type="password" formControlName="password" autocomplete="current-password" />
+            @if (form.controls.password.hasError('required')) {
+              <mat-error>Password is required</mat-error>
+            }
+          </mat-form-field>
+
+          @if (error()) {
+            <div class="auth-error" role="alert">{{ error() }}</div>
           }
-        </mat-form-field>
 
-        <mat-form-field appearance="outline" class="full-width">
-          <mat-label>Password</mat-label>
-          <input matInput type="password" formControlName="password" autocomplete="current-password" />
-          @if (form.controls.password.hasError('required')) {
-            <mat-error>Password is required</mat-error>
-          }
-        </mat-form-field>
+          <button mat-flat-button color="primary" type="submit" class="full-width auth-submit" [disabled]="loading()">
+            @if (loading()) {
+              <mat-spinner diameter="18" />
+            } @else {
+              Sign in
+            }
+          </button>
+        </form>
+      </mat-card-content>
 
-        @if (error()) {
-          <div class="auth-error" role="alert">{{ error() }}</div>
-        }
-
-        <button mat-flat-button color="primary" type="submit" class="full-width" [disabled]="loading()">
-          @if (loading()) {
-            <mat-spinner diameter="18" />
-          } @else {
-            Sign in
-          }
-        </button>
-      </form>
-    </mat-card-content>
-
-    <mat-card-actions>
-      <span>No account?</span>
-      <a routerLink="/register">Create one</a>
-    </mat-card-actions>
-  </mat-card>
+      <mat-card-actions>
+        <span>No account?</span>
+        <a routerLink="/register">Create one</a>
+      </mat-card-actions>
+    </mat-card>
+  </div>
 </div>

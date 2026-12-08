@@ -488,9 +488,14 @@ export const DiagramStore = signalStore(
     ): void {
       store.execute('Edit column properties', (document) => {
         const next = updateColumnProperties(document, tableId, columnId, patch);
-        return next === document
-          ? document
-          : patchDslText(next, { kind: 'column', tableId, id: columnId });
+        if (next === document) {
+          return document;
+        }
+        // FK edits can add/remove relationships; regenerate so DSL stays canonical.
+        if (next.relationships !== document.relationships) {
+          return regenerateDslFromDocument(next);
+        }
+        return patchDslText(next, { kind: 'column', tableId, id: columnId });
       });
     },
     reorderColumn(tableId: string, columnId: string, direction: -1 | 1): void {
