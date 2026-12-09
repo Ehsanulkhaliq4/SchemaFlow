@@ -1,11 +1,12 @@
-import { Component, inject, type OnInit } from '@angular/core';
+import { Component, computed, inject, signal, type OnInit } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatDividerModule } from '@angular/material/divider';
+import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { apiError } from '../../core/api/api.client';
@@ -31,7 +32,6 @@ interface ExportServiceOption {
   id: string;
   name: string;
   tableCount: number;
-  metadata: Record<string, string>;
 }
 
 /** Preview and download dialog for Excel/SQL exports from the current document. */
@@ -42,9 +42,10 @@ interface ExportServiceOption {
     MatCheckboxModule,
     MatDialogModule,
     MatDividerModule,
+    MatFormFieldModule,
     MatIconModule,
+    MatInputModule,
     MatProgressSpinnerModule,
-    MatSelectModule,
     MatTooltipModule,
   ],
   template: `
@@ -54,23 +55,23 @@ interface ExportServiceOption {
     </h2>
 
     <mat-dialog-content class="dialog-body">
-      @if (loading) {
+      @if (loading()) {
         <div class="loading"><mat-spinner diameter="30" /><span>Preparing export preview…</span></div>
       }
 
-      @if (error) {
-        <div class="issue error"><mat-icon>error</mat-icon><span>{{ error }}</span></div>
+      @if (error(); as loadError) {
+        <div class="issue error"><mat-icon>error</mat-icon><span>{{ loadError }}</span></div>
       }
 
-      @if (validation) {
+      @if (validation(); as summary) {
         <div class="summary">
-          <span><b>{{ validation.tableCount }}</b> tables</span>
-          <span><b>{{ validation.columnCount }}</b> columns</span>
-          <span><b>{{ validation.databaseRelationshipCount }}</b> DB FKs</span>
-          <span><b>{{ validation.applicationRelationshipCount }}</b> app joins</span>
+          <span><b>{{ summary.tableCount }}</b> tables</span>
+          <span><b>{{ summary.columnCount }}</b> columns</span>
+          <span><b>{{ summary.databaseRelationshipCount }}</b> DB FKs</span>
+          <span><b>{{ summary.applicationRelationshipCount }}</b> app joins</span>
         </div>
 
-        @for (issue of issues; track issue.code + issue.message) {
+        @for (issue of issues(); track issue.code + issue.message) {
           <div class="issue" [class.error]="issue.severity === 'ERROR'"
                [class.warning]="issue.severity === 'WARNING'">
             <mat-icon>{{ issue.severity === 'ERROR' ? 'error' : 'warning' }}</mat-icon>
@@ -78,21 +79,30 @@ interface ExportServiceOption {
           </div>
         }
 
-        @if (issuesWithWarnings) {
+        @if (issuesWithWarnings()) {
           <label class="acknowledge">
-            <mat-checkbox [checked]="warningAccepted"
-                          (change)="warningAccepted = $event.checked"></mat-checkbox>
+            <mat-checkbox [checked]="warningAccepted()"
+                          (change)="warningAccepted.set($event.checked)"></mat-checkbox>
             I understand these warnings and want to continue the export.
           </label>
         }
       }
 
-      @if (data.mode === 'EXCEL' && excelPreview) {
+      @if (data.mode === 'EXCEL' && error()) {
+        <button mat-button (click)="retryExcelPreview()">Retry preview</button>
+      }
+
+      @if (data.mode === 'EXCEL' && excelPreview(); as preview) {
         <mat-divider />
-        <h3>Worksheet mapping</h3>
-        <p class="hint">Template: <b>{{ excelPreview.templateName }}</b>. All original worksheets are preserved.</p>
+        <p class="hint">Template: <b>{{ preview.templateName }}</b></p>
+        <div class="summary">
+          <span><b>{{ preview.worksheetCount }}</b> worksheets</span>
+          <span><b>{{ preview.serviceCount }}</b> services</span>
+          <span><b>{{ preview.unassignedTableCount }}</b> unassigned tables</span>
+        </div>
+        <h3>Services to export</h3>
         <div class="service-list">
-          @for (service of services; track service.id) {
+          @for (service of services(); track service.id) {
             <div class="service-row">
               <mat-checkbox [checked]="isServiceSelected(service.id)"
                             (change)="toggleService(service.id, $event.checked)"></mat-checkbox>
@@ -100,22 +110,15 @@ interface ExportServiceOption {
                 <b>{{ service.name }}</b>
                 <small>{{ service.tableCount }} tables</small>
               </div>
-              <mat-select [value]="mappingFor(service.id)" (selectionChange)="setMapping(service.id, $event.value)"
-                          [disabled]="!isServiceSelected(service.id)" aria-label="Worksheet">
-                @for (sheet of templateSheets; track sheet) {
-                  <mat-option [value]="sheet">{{ sheet }}</mat-option>
-                }
-                <mat-option value="__NEW__">Create new worksheet</mat-option>
-              </mat-select>
             </div>
           }
         </div>
 
-        @if (selectedServices.size === 0) {
+        @if (selectedServices().size === 0) {
           <p class="hint">Select at least one service to preview its worksheets.</p>
         } @else {
           <div class="sheet-preview">
-            @for (sheet of excelPreview.sheets; track sheet.name) {
+            @for (sheet of preview.sheets; track sheet.name) {
               @if (sheet.entities.length > 0 || sheet.generated) {
                 <div class="sheet-card">
                   <div class="sheet-title">
@@ -133,19 +136,19 @@ interface ExportServiceOption {
         }
       }
 
-      @if (data.mode === 'SQL' && sqlPreview) {
+      @if (data.mode === 'SQL' && sqlPreview(); as sql) {
         <mat-divider />
         <h3>Service databases</h3>
-        @if (sqlPreview.files.length === 0) {
+        @if (sql.files.length === 0) {
           <p class="hint">No services or tables are available to export.</p>
         }
         <div class="sql-layout">
           <div class="file-list">
-            @for (file of sqlPreview.files; track file.serviceId) {
-              <div class="file-item" [class.active]="activeFileId === file.serviceId">
+            @for (file of sql.files; track file.serviceId) {
+              <div class="file-item" [class.active]="activeFileId() === file.serviceId">
                 <mat-checkbox [checked]="isServiceSelected(file.serviceId)"
                               (change)="toggleService(file.serviceId, $event.checked)"></mat-checkbox>
-                <button mat-button class="file-select" (click)="activeFileId = file.serviceId">
+                <button mat-button class="file-select" (click)="activeFileId.set(file.serviceId)">
                   <mat-icon>description</mat-icon>
                   <span>{{ file.serviceName }}</span>
                 </button>
@@ -154,34 +157,51 @@ interface ExportServiceOption {
             }
           </div>
           <div class="sql-preview">
-            @if (activeFile) {
+            @if (activeFile(); as file) {
               <div class="preview-head">
-                <b>{{ activeFile.fileName }}</b>
-                <span>{{ activeFile.sql.length }} characters</span>
+                <b>{{ file.fileName }}</b>
+                <span>{{ file.sql.length }} characters</span>
               </div>
-              <pre>{{ activeFile.sql }}</pre>
+              <pre>{{ file.sql }}</pre>
             } @else {
               <p class="hint">Select a service to preview its SQL.</p>
             }
           </div>
         </div>
       }
+
+      <mat-divider />
+      <div class="file-name-row">
+        <mat-form-field appearance="outline" class="file-name-field" subscriptSizing="dynamic">
+          <mat-label>Download file name</mat-label>
+          <input matInput [value]="fileBaseName()" (input)="setFileBaseName($event)"
+                 (change)="normalizeFileBaseName()"
+                 maxlength="120" aria-label="Download file name" />
+          <span matTextSuffix class="file-ext">.{{ fileExtension() }}</span>
+        </mat-form-field>
+      </div>
+      @if (!fileNameValid()) {
+        <div class="issue error"><mat-icon>error</mat-icon><span>Enter a file name.</span></div>
+      }
+      @if (data.mode === 'SQL') {
+        <p class="hint">The ZIP archive saves as <b>{{ zipFileName() }}</b>.</p>
+      }
     </mat-dialog-content>
 
     <mat-dialog-actions align="end">
       <button mat-button (click)="dialog.close()">Cancel</button>
       @if (data.mode === 'EXCEL') {
-        <button mat-flat-button color="primary" [disabled]="!canExportExcel" (click)="downloadExcel()">
+        <button mat-flat-button color="primary" [disabled]="!canExportExcel()" (click)="downloadExcel()">
           <mat-icon>download</mat-icon> Download .xlsx
         </button>
       } @else {
-        <button mat-button [disabled]="!activeFile" (click)="copySql()">
+        <button mat-button [disabled]="!activeFile()" (click)="copySql()">
           <mat-icon>content_copy</mat-icon> Copy SQL
         </button>
-        <button mat-button [disabled]="!canDownloadActiveSql" (click)="downloadSelectedSql()">
+        <button mat-button [disabled]="!canDownloadActiveSql()" (click)="downloadSelectedSql()">
           <mat-icon>download</mat-icon> Download .sql
         </button>
-        <button mat-flat-button color="primary" [disabled]="!canExport" (click)="downloadSqlZip()">
+        <button mat-flat-button color="primary" [disabled]="!canExport()" (click)="downloadSqlZip()">
           <mat-icon>folder_zip</mat-icon> Download all as ZIP
         </button>
       }
@@ -202,9 +222,12 @@ interface ExportServiceOption {
     .issue.warning { background: #fff8e9; border-color: #f0dfb8; color: #805600; }
     .acknowledge { display: flex; align-items: center; gap: 8px; padding: 8px 4px; font-size: 13px; }
     .hint { color: #73809a; font-size: 12px; }
+    .file-name-row { display: flex; justify-content: flex-end; margin-top: 14px; }
+    .file-name-field { width: min(380px, 100%); }
+    .file-ext { color: #5d6d8f; padding-right: 4px; }
     h3 { font-size: 14px; margin: 18px 0 8px; color: #28385f; }
     .service-list { display: grid; gap: 8px; }
-    .service-row { display: grid; grid-template-columns: 42px 1fr 260px; align-items: center; gap: 8px;
+    .service-row { display: grid; grid-template-columns: 42px 1fr; align-items: center; gap: 8px;
       background: #fff; border: 1px solid #e1e7f2; border-radius: 11px; padding: 7px 10px; }
     .service-info { display: flex; flex-direction: column; font-size: 13px; }
     .service-info small { color: #7d89a0; }
@@ -227,7 +250,6 @@ interface ExportServiceOption {
     @media (max-width: 680px) {
       .dialog-body { min-height: 0; }
       .service-row { grid-template-columns: 36px minmax(0, 1fr); }
-      .service-row mat-select { grid-column: 2; }
       .sql-layout { grid-template-columns: 1fr; }
     }
   `,
@@ -238,39 +260,18 @@ export class ExportDialog implements OnInit {
   private readonly exportService = inject(ExportService);
   private readonly snackBar = inject(MatSnackBar);
 
-  loading = true;
-  error: string | null = null;
-  validation: ExportValidationResponse | null = null;
-  excelPreview: ExcelPreviewResponse | null = null;
-  sqlPreview: SqlPreviewResponse | null = null;
-  warningAccepted = false;
-  activeFileId: string | null = null;
-  selectedServices = new Set<string>();
-  sheetMappings: Record<string, string> = {};
+  readonly loading = signal(true);
+  readonly error = signal<string | null>(null);
+  readonly validation = signal<ExportValidationResponse | null>(null);
+  readonly excelPreview = signal<ExcelPreviewResponse | null>(null);
+  readonly sqlPreview = signal<SqlPreviewResponse | null>(null);
+  readonly warningAccepted = signal(false);
+  readonly activeFileId = signal<string | null>(null);
+  readonly selectedServices = signal<ReadonlySet<string>>(new Set<string>());
+  readonly fileBaseName = signal(this.defaultFileBaseName());
   private excelPreviewRequest = 0;
 
-  async ngOnInit(): Promise<void> {
-    try {
-      this.validation = await this.exportService.validate(this.data.document);
-      this.services.forEach((service) => this.selectedServices.add(service.id));
-      const options = { serviceIds: [...this.selectedServices] };
-      if (this.data.mode === 'EXCEL') {
-        this.excelPreview = await this.exportService.previewExcel(this.data.document);
-        this.services.forEach((service) => {
-          this.sheetMappings[service.id] = this.mappingFor(service.id);
-        });
-      } else {
-        this.sqlPreview = await this.exportService.previewSql(this.data.document, options);
-        this.activeFileId = this.sqlPreview.files[0]?.serviceId ?? null;
-      }
-    } catch (error) {
-      this.error = this.message(error);
-    } finally {
-      this.loading = false;
-    }
-  }
-
-  get services(): ExportServiceOption[] {
+  readonly services = computed<ExportServiceOption[]>(() => {
     const canvasServices: ServiceMeta[] = this.data.document.canvas.services ?? [];
     const tableMeta = this.data.document.canvas.tableMeta ?? {};
     const known = new Set(canvasServices.map((service) => service.id));
@@ -278,7 +279,6 @@ export class ExportDialog implements OnInit {
       id: service.id,
       name: service.name,
       tableCount: (service.tableIds ?? []).length,
-      metadata: service.metadata ?? {},
     }));
     const unassigned = this.data.document.tables.filter((table) => {
       const serviceId = tableMeta[table.id]?.serviceId;
@@ -289,117 +289,163 @@ export class ExportDialog implements OnInit {
         id: 'default',
         name: 'Default (unassigned)',
         tableCount: unassigned || this.data.document.tables.length,
-        metadata: {},
       });
     }
     return options;
-  }
+  });
 
-  get templateSheets(): string[] {
-    return (this.excelPreview?.sheets ?? [])
-      .filter((sheet) => !sheet.generated)
-      .map((sheet) => sheet.name);
-  }
+  readonly issues = computed<ExportIssue[]>(() => {
+    const all = [
+      ...(this.validation()?.errors ?? []),
+      ...(this.validation()?.warnings ?? []),
+      ...(this.excelPreview()?.issues ?? []),
+    ];
+    return [...new Map(all.map((issue) => [`${issue.code}:${issue.message}`, issue])).values()];
+  });
 
-  get issues(): ExportIssue[] {
-    return [...(this.validation?.errors ?? []), ...(this.validation?.warnings ?? [])];
-  }
+  readonly issuesWithWarnings = computed(() =>
+    this.issues().some((issue) => issue.severity === 'WARNING'));
 
-  get issuesWithWarnings(): boolean {
-    return (this.validation?.warnings.length ?? 0) > 0;
-  }
+  readonly canExport = computed(() =>
+    !!this.validation()?.valid
+    && !this.loading()
+    && (!this.issuesWithWarnings() || this.warningAccepted())
+    && this.selectedServices().size > 0
+    && this.fileNameValid());
 
-  get canExport(): boolean {
-    return !!this.validation?.valid
-      && !this.loading
-      && (!this.issuesWithWarnings || this.warningAccepted)
-      && this.selectedServices.size > 0;
-  }
+  readonly canExportExcel = computed(() => this.canExport() && !!this.excelPreview());
 
-  get canExportExcel(): boolean {
-    return this.canExport && !!this.excelPreview;
-  }
+  readonly activeFile = computed<SqlFileDto | null>(() =>
+    this.sqlPreview()?.files.find((file) => file.serviceId === this.activeFileId()) ?? null);
 
-  get activeFile(): SqlFileDto | null {
-    return this.sqlPreview?.files.find((file) => file.serviceId === this.activeFileId) ?? null;
-  }
+  readonly canDownloadActiveSql = computed(() => {
+    const file = this.activeFile();
+    return !!file && this.canExport() && this.isServiceSelected(file.serviceId);
+  });
 
-  get canDownloadActiveSql(): boolean {
-    return !!this.activeFile && this.canExport && this.isServiceSelected(this.activeFile.serviceId);
+  readonly fileExtension = computed(() => (this.data.mode === 'EXCEL' ? 'xlsx' : 'sql'));
+
+  /** File name typed by the user with characters the OS rejects removed. */
+  readonly sanitizedFileBaseName = computed(() => this.sanitizeFileName(this.fileBaseName()));
+
+  readonly downloadFileName = computed(() =>
+    `${this.sanitizedFileBaseName() || 'database-design'}.${this.fileExtension()}`);
+
+  readonly zipFileName = computed(() =>
+    `${this.sanitizedFileBaseName() || 'database-design'}.zip`);
+
+  readonly fileNameValid = computed(() => this.sanitizedFileBaseName().length > 0);
+
+  async ngOnInit(): Promise<void> {
+    this.selectedServices.set(new Set(this.services().map((service) => service.id)));
+    if (this.data.mode === 'EXCEL') {
+      await this.refreshExcelPreview();
+      return;
+    }
+
+    try {
+      this.validation.set(await this.exportService.validate(this.data.document));
+      const options = { serviceIds: [...this.selectedServices()] };
+      this.sqlPreview.set(await this.exportService.previewSql(this.data.document, options));
+      this.activeFileId.set(this.sqlPreview()?.files[0]?.serviceId ?? null);
+    } catch (error) {
+      this.error.set(this.message(error));
+    } finally {
+      this.loading.set(false);
+    }
   }
 
   isServiceSelected(id: string): boolean {
-    return this.selectedServices.has(id);
+    return this.selectedServices().has(id);
+  }
+
+  setFileBaseName(event: Event): void {
+    this.fileBaseName.set((event.target as HTMLInputElement).value);
+  }
+
+  /** On blur, collapse the typed value to the effective base name (no extension). */
+  normalizeFileBaseName(): void {
+    this.fileBaseName.set(this.sanitizedFileBaseName());
+  }
+
+  private defaultFileBaseName(): string {
+    return this.data.document.name?.trim() || 'database-design';
+  }
+
+  /** Strips path separators, reserved characters and a redundant export extension. */
+  private sanitizeFileName(value: string): string {
+    return value
+      .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/\.(xlsx|sql|zip)$/i, '')
+      .replace(/[.\s]+$/g, '');
   }
 
   toggleService(id: string, checked: boolean): void {
+    this.warningAccepted.set(false);
+    const next = new Set(this.selectedServices());
     if (checked) {
-      this.selectedServices.add(id);
+      next.add(id);
     } else {
-      this.selectedServices.delete(id);
+      next.delete(id);
     }
+    this.selectedServices.set(next);
     if (this.data.mode === 'EXCEL') {
-      if (this.selectedServices.size === 0) {
+      if (next.size === 0) {
         this.excelPreviewRequest++;
-        this.loading = false;
-        this.error = null;
+        this.loading.set(false);
+        this.error.set(null);
         return;
       }
       void this.refreshExcelPreview();
     }
   }
 
-  mappingFor(id: string): string {
-    const service = this.services.find((item) => item.id === id);
-    if (!service) {
-      return '__NEW__';
-    }
-    const explicit = this.sheetMappings[id];
-    if (explicit) {
-      return explicit;
-    }
-    const fromMeta = service.metadata['sheet'] ?? service.metadata['worksheet'];
-    if (fromMeta && this.templateSheets.includes(fromMeta)) {
-      return fromMeta;
-    }
-    if (this.templateSheets.includes(service.name)) {
-      return service.name;
-    }
-    return id === 'default' ? 'Ref Entities' : '__NEW__';
-  }
-
-  async setMapping(serviceId: string, sheetName: string): Promise<void> {
-    this.sheetMappings = { ...this.sheetMappings, [serviceId]: sheetName };
-    await this.refreshExcelPreview();
+  retryExcelPreview(): void {
+    this.error.set(null);
+    void this.refreshExcelPreview();
   }
 
   async downloadExcel(): Promise<void> {
     await this.run(async () => {
-      await this.exportService.downloadExcel(this.data.document, this.options());
-      this.snackBar.open('Excel workbook downloaded', 'OK', { duration: 3000 });
+      await this.exportService.downloadExcel(
+        this.data.document,
+        this.options(),
+        this.downloadFileName(),
+      );
+      this.snackBar.open(`${this.downloadFileName()} downloaded`, 'OK', { duration: 3000 });
     });
   }
 
   async downloadSelectedSql(): Promise<void> {
-    const file = this.activeFile;
+    const file = this.activeFile();
     if (!file) {
       return;
     }
     await this.run(async () => {
-      await this.exportService.downloadSql(this.data.document, file.fileName, file.serviceId);
-      this.snackBar.open(`${file.fileName} downloaded`, 'OK', { duration: 3000 });
+      await this.exportService.downloadSql(
+        this.data.document,
+        this.downloadFileName(),
+        file.serviceId,
+      );
+      this.snackBar.open(`${this.downloadFileName()} downloaded`, 'OK', { duration: 3000 });
     });
   }
 
   async downloadSqlZip(): Promise<void> {
     await this.run(async () => {
-      await this.exportService.downloadSqlZip(this.data.document, this.options());
-      this.snackBar.open('SQL scripts ZIP downloaded', 'OK', { duration: 3000 });
+      await this.exportService.downloadSqlZip(
+        this.data.document,
+        this.options(),
+        this.zipFileName(),
+      );
+      this.snackBar.open(`${this.zipFileName()} downloaded`, 'OK', { duration: 3000 });
     });
   }
 
   async copySql(): Promise<void> {
-    const file = this.activeFile;
+    const file = this.activeFile();
     if (!file) {
       return;
     }
@@ -407,47 +453,67 @@ export class ExportDialog implements OnInit {
       await navigator.clipboard.writeText(file.sql);
       this.snackBar.open('SQL copied to clipboard', 'OK', { duration: 2000 });
     } catch {
-      this.error = 'Clipboard unavailable — select the preview text and copy manually';
+      this.error.set('Clipboard unavailable — select the preview text and copy manually');
     }
   }
 
   private options() {
     return {
-      serviceIds: [...this.selectedServices],
+      serviceIds: [...this.selectedServices()],
       tableIds: [] as string[],
-      sheetMappings: this.sheetMappings,
     };
   }
 
   private async refreshExcelPreview(): Promise<void> {
     const requestId = ++this.excelPreviewRequest;
-    this.loading = true;
+    this.loading.set(true);
     try {
-      const preview = await this.exportService.previewExcel(this.data.document, this.options());
+      const preview = await this.exportService.previewExcel(
+        this.data.document,
+        this.options(),
+      );
       if (requestId === this.excelPreviewRequest) {
-        this.excelPreview = preview;
-        this.error = null;
+        this.excelPreview.set(preview);
+        this.setExcelValidation(preview);
+        this.error.set(null);
       }
     } catch (error) {
       if (requestId === this.excelPreviewRequest) {
-        this.excelPreview = null;
-        this.error = this.message(error);
+        this.excelPreview.set(null);
+        this.validation.set(null);
+        this.error.set(this.message(error));
       }
     } finally {
       if (requestId === this.excelPreviewRequest) {
-        this.loading = false;
+        this.loading.set(false);
       }
     }
   }
 
+  private setExcelValidation(preview: ExcelPreviewResponse): void {
+    const relationships = this.data.document.relationships;
+    this.validation.set({
+      valid: true,
+      errors: [],
+      warnings: preview.issues.filter((issue) => issue.severity === 'WARNING'),
+      tableCount: preview.mappedTables,
+      columnCount: preview.mappedColumns,
+      databaseRelationshipCount: relationships.filter((item) => item.kind === 'DATABASE').length,
+      applicationRelationshipCount: relationships.filter((item) => item.kind !== 'DATABASE').length,
+      services: this.services()
+        .filter((service) => this.selectedServices().has(service.id))
+        .map((service) => service.name),
+    });
+  }
+
   private async run(action: () => Promise<void>): Promise<void> {
-    this.loading = true;
+    this.loading.set(true);
     try {
       await action();
     } catch (error) {
-      this.error = this.message(error);
+      this.error.set(this.message(error));
     } finally {
-      this.loading = false;
+      this.loading.set(false);
     }
   }
 

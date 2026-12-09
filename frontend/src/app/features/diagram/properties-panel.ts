@@ -5,7 +5,7 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
-import { MatMenuModule } from '@angular/material/menu';
+import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import type {
@@ -17,7 +17,12 @@ import type {
   RelationshipDto,
   RelationshipKind,
 } from '../../core/api/api.models';
-import type { ColumnPropertyPatch } from './diagram.commands';
+import {
+  databaseIdForService,
+  newId,
+  serviceDatabaseGroups,
+} from './diagram.commands';
+import type { ColumnPropertyPatch, ServiceDatabaseGroup } from './diagram.commands';
 import { DiagramStore } from '../../state/diagram.store';
 
 type ColumnProperty =
@@ -40,6 +45,7 @@ interface ColumnPropertyOption {
  * `true` would be dropped by the DSL metadata serializer, so use a literal.
  */
 const PROPERTY_MARKER = 'yes';
+const OWN_DATABASE_VALUE = '__own_service_database__';
 
 /** Right-hand inspector for the current table, column or relationship selection. */
 @Component({
@@ -251,6 +257,7 @@ const PROPERTY_MARKER = 'yes';
         </mat-form-field>
         <div class="color-field">
           <button type="button" class="color-trigger" [matMenuTriggerFor]="tableColorMenu"
+                  #tableColorMenuTrigger="matMenuTrigger"
                   aria-label="Choose table color" matTooltip="Choose table color">
             <span class="color-swatch" [style.background-color]="tableMeta()?.color ?? '#60a5fa'"></span>
             <span class="color-trigger-copy">
@@ -259,21 +266,25 @@ const PROPERTY_MARKER = 'yes';
             </span>
             <mat-icon>expand_more</mat-icon>
           </button>
-          <mat-menu #tableColorMenu="matMenu" xPosition="before">
+          <mat-menu #tableColorMenu="matMenu" xPosition="before"
+                    panelClass="color-picker-menu-panel">
             <div class="color-picker-menu" (click)="$event.stopPropagation()">
               <span class="section-label">Table color</span>
               <div class="color-palette" role="group" aria-label="Preset table colors">
                 @for (color of colorPalette; track color) {
                   <button type="button" class="palette-swatch" [style.background-color]="color"
                           [attr.aria-label]="'Use ' + color" [matTooltip]="color"
-                          (click)="onTableColorValue(color)"></button>
+                          [attr.aria-pressed]="color === (tableMeta()?.color ?? '#60a5fa')"
+                          [class.selected]="color === (tableMeta()?.color ?? '#60a5fa')"
+                          (click)="onTableColorValue(color, tableColorMenuTrigger)"></button>
                 }
               </div>
               <label class="hex-color-label">
                 Custom hex
                 <input class="hex-color-input" type="text" inputmode="text" maxlength="7"
                        pattern="#[0-9A-Fa-f]{6}" aria-label="Custom table color hex"
-                       [value]="tableMeta()?.color ?? '#60a5fa'" (change)="onTableColor($event)" />
+                       [value]="tableMeta()?.color ?? '#60a5fa'"
+                       (change)="onTableColor($event, tableColorMenuTrigger)" />
               </label>
             </div>
           </mat-menu>
@@ -357,6 +368,7 @@ const PROPERTY_MARKER = 'yes';
         </mat-form-field>
         <div class="color-field">
           <button type="button" class="color-trigger" [matMenuTriggerFor]="serviceColorMenu"
+                  #serviceColorMenuTrigger="matMenuTrigger"
                   aria-label="Choose service color" matTooltip="Choose service color">
             <span class="color-swatch" [style.background-color]="service.color"></span>
             <span class="color-trigger-copy">
@@ -365,21 +377,24 @@ const PROPERTY_MARKER = 'yes';
             </span>
             <mat-icon>expand_more</mat-icon>
           </button>
-          <mat-menu #serviceColorMenu="matMenu" xPosition="before">
+          <mat-menu #serviceColorMenu="matMenu" xPosition="before"
+                    panelClass="color-picker-menu-panel">
             <div class="color-picker-menu" (click)="$event.stopPropagation()">
               <span class="section-label">Service color</span>
               <div class="color-palette" role="group" aria-label="Preset service colors">
                 @for (color of colorPalette; track color) {
                   <button type="button" class="palette-swatch" [style.background-color]="color"
                           [attr.aria-label]="'Use ' + color" [matTooltip]="color"
-                          (click)="onServiceColorValue(color)"></button>
+                          [attr.aria-pressed]="color === service.color"
+                          [class.selected]="color === service.color"
+                          (click)="onServiceColorValue(color, serviceColorMenuTrigger)"></button>
                 }
               </div>
               <label class="hex-color-label">
                 Custom hex
                 <input class="hex-color-input" type="text" inputmode="text" maxlength="7"
                        pattern="#[0-9A-Fa-f]{6}" aria-label="Custom service color hex"
-                       [value]="service.color" (change)="onServiceColor($event)" />
+                       [value]="service.color" (change)="onServiceColor($event, serviceColorMenuTrigger)" />
               </label>
             </div>
           </mat-menu>
@@ -388,6 +403,33 @@ const PROPERTY_MARKER = 'yes';
       <mat-checkbox [checked]="service.collapsed" (change)="onServiceCollapsed($event.checked)">
         Collapse group
       </mat-checkbox>
+      <mat-checkbox [checked]="service.autoSize !== false" (change)="onServiceAutoSize($event.checked)">
+        Auto-fit boundary around tables
+      </mat-checkbox>
+      <div class="section-label">Database</div>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Database used by this service</mat-label>
+        <mat-select [value]="serviceDatabaseSelection()"
+                    (selectionChange)="onServiceDatabaseChange($event.value)">
+          <mat-option [value]="ownDatabaseValue">Use its own database</mat-option>
+          @for (group of shareableDatabaseGroups(); track group.id) {
+            <mat-option [value]="group.id">{{ databaseGroupLabel(group) }}</mat-option>
+          }
+        </mat-select>
+        <mat-hint>Same database: solid FK. Different databases: dotted application join.</mat-hint>
+      </mat-form-field>
+      <div class="property-fields">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Group width</mat-label>
+          <input matInput type="number" min="320" max="2400" [value]="service.width"
+                 (change)="onServiceWidth($event)" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Group height</mat-label>
+          <input matInput type="number" min="140" max="1800" [value]="service.height"
+                 (change)="onServiceHeight($event)" />
+        </mat-form-field>
+      </div>
       <div class="meta-note">{{ service.tableIds.length }} tables in this boundary.</div>
       <button mat-stroked-button color="warn" (click)="deleteService()"
               matTooltip="Also deletes tables and relationships inside this group">
@@ -906,6 +948,7 @@ const PROPERTY_MARKER = 'yes';
 })
 export class PropertiesPanel {
   readonly store = inject(DiagramStore);
+  readonly ownDatabaseValue = OWN_DATABASE_VALUE;
 
   readonly colorPalette = [
     '#60a5fa', '#6366f1', '#8b5cf6', '#a855f7', '#ec4899', '#ef4444', '#f97316',
@@ -1021,18 +1064,20 @@ export class PropertiesPanel {
     }
   }
 
-  onTableColor(event: Event): void {
+  onTableColor(event: Event, trigger?: MatMenuTrigger): void {
     const id = this.store.selectedTable()?.id;
     const color = this.validatedColor(event);
     if (id && color) {
       this.store.updateTableMeta(id, { color });
+      trigger?.closeMenu();
     }
   }
 
-  onTableColorValue(color: string): void {
+  onTableColorValue(color: string, trigger?: MatMenuTrigger): void {
     const id = this.store.selectedTable()?.id;
     if (id) {
       this.store.updateTableMeta(id, { color });
+      trigger?.closeMenu();
     }
   }
 
@@ -1058,18 +1103,20 @@ export class PropertiesPanel {
     }
   }
 
-  onServiceColor(event: Event): void {
+  onServiceColor(event: Event, trigger?: MatMenuTrigger): void {
     const id = this.store.selectedService()?.id;
     const color = this.validatedColor(event);
     if (id && color) {
       this.store.updateServiceGroup(id, { color });
+      trigger?.closeMenu();
     }
   }
 
-  onServiceColorValue(color: string): void {
+  onServiceColorValue(color: string, trigger?: MatMenuTrigger): void {
     const id = this.store.selectedService()?.id;
     if (id) {
       this.store.updateServiceGroup(id, { color });
+      trigger?.closeMenu();
     }
   }
 
@@ -1095,6 +1142,86 @@ export class PropertiesPanel {
     if (id) {
       this.store.updateServiceGroup(id, { collapsed });
     }
+  }
+
+  serviceDatabaseSelection(): string {
+    const document = this.store.document();
+    const service = this.store.selectedService();
+    if (!document || !service) {
+      return OWN_DATABASE_VALUE;
+    }
+    const databaseId = databaseIdForService(document, service.id);
+    const group = serviceDatabaseGroups(document).find((item) => item.id === databaseId);
+    return group?.serviceIds.some((id) => id !== service.id)
+      ? databaseId ?? OWN_DATABASE_VALUE
+      : OWN_DATABASE_VALUE;
+  }
+
+  shareableDatabaseGroups(): ServiceDatabaseGroup[] {
+    const document = this.store.document();
+    const service = this.store.selectedService();
+    if (!document || !service) {
+      return [];
+    }
+    return serviceDatabaseGroups(document).filter((group) =>
+      group.serviceIds.some((id) => id !== service.id),
+    );
+  }
+
+  databaseGroupLabel(group: ServiceDatabaseGroup): string {
+    const currentServiceId = this.store.selectedService()?.id;
+    const names = group.serviceNames.filter(
+      (_, index) => group.serviceIds[index] !== currentServiceId,
+    );
+    return `Share with ${names.join(', ')}`;
+  }
+
+  onServiceDatabaseChange(databaseId: string): void {
+    const service = this.store.selectedService();
+    if (service) {
+      this.store.updateServiceDatabase(
+        service.id,
+        databaseId === OWN_DATABASE_VALUE ? newId() : databaseId,
+      );
+    }
+  }
+
+  onServiceAutoSize(autoSize: boolean): void {
+    const id = this.store.selectedService()?.id;
+    if (id) {
+      this.store.updateServiceGroup(id, { autoSize });
+    }
+  }
+
+  onServiceWidth(event: Event): void {
+    const id = this.store.selectedService()?.id;
+    const width = this.serviceDimension(event, 320, 2400);
+    if (id && width !== null) {
+      this.store.updateServiceGroup(id, { width, autoSize: false });
+    }
+  }
+
+  onServiceHeight(event: Event): void {
+    const id = this.store.selectedService()?.id;
+    const height = this.serviceDimension(event, 140, 1800);
+    if (id && height !== null) {
+      this.store.updateServiceGroup(id, { height, autoSize: false });
+    }
+  }
+
+  private serviceDimension(event: Event, min: number, max: number): number | null {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement)) {
+      return null;
+    }
+    const value = Number(input.value);
+    if (!input.value || !Number.isFinite(value) || value < min || value > max) {
+      input.setCustomValidity(`Enter a value between ${min} and ${max}.`);
+      input.reportValidity();
+      return null;
+    }
+    input.setCustomValidity('');
+    return Math.round(value);
   }
 
   deleteService(): void {

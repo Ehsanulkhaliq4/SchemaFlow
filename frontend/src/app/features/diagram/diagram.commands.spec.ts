@@ -5,6 +5,7 @@ import {
   addTable,
   emptyDocument,
   moveTable,
+  newService,
   newColumn,
   newId,
   newRelationship,
@@ -13,9 +14,16 @@ import {
   removeTable,
   reorderColumn,
   setLayout,
+  setDatabaseTopology,
+  setServiceDatabase,
+  databaseIdForService,
+  setServices,
+  syncServiceBounds,
   updateColumn,
   updateColumnProperties,
   updateRelationship,
+  updateRelationshipRoute,
+  updateService,
   visibleRelationships,
 } from './diagram.commands';
 
@@ -45,6 +53,30 @@ const tableB: TableDto = {
 
 function documentWithTables(): DiagramDocumentDto {
   return { ...emptyDocument('doc-1', 'project-1', 'Demo'), tables: [tableA, tableB] };
+}
+
+function documentWithServices(): DiagramDocumentDto {
+  const document = documentWithTables();
+  const first = {
+    ...newService(1, -40, -90),
+    id: 'service-a',
+    name: 'users-service',
+    tableIds: ['table-a'],
+    width: 420,
+    height: 260,
+  };
+  const second = {
+    ...newService(2, 360, -90),
+    id: 'service-b',
+    name: 'orders-service',
+    tableIds: ['table-b'],
+    width: 420,
+    height: 260,
+  };
+  return {
+    ...document,
+    canvas: { ...document.canvas, services: [first, second] },
+  };
 }
 
 describe('diagram commands', () => {
@@ -198,6 +230,109 @@ describe('diagram commands', () => {
     const laidOut = setLayout(document, { 'table-a': { x: 10, y: 20 } });
     expect(laidOut.tables[0].x).toBe(10);
     expect(laidOut.tables[1].x).toBe(400);
+  });
+
+  it('switches cross-service database relationships to dotted joins and restores them in shared mode', () => {
+    const relationship = {
+      ...newRelationship('table-a', 'col-a-id', 'table-b', 'col-b-id'),
+      constraintName: 'fk_users_orders',
+      onDelete: 'CASCADE' as const,
+      deferrable: true,
+    };
+    const base = addRelationship(documentWithServices(), relationship);
+    const isolated = setDatabaseTopology(base, 'DATABASE_PER_SERVICE');
+
+    expect(isolated.canvas.databaseTopology).toBe('DATABASE_PER_SERVICE');
+    expect(isolated.relationships[0]).toMatchObject({
+      id: relationship.id,
+      kind: 'APPLICATION',
+      joinType: 'INNER',
+      constraintName: null,
+      onDelete: null,
+    });
+
+    const shared = setDatabaseTopology(isolated, 'SHARED');
+    expect(shared.relationships[0]).toMatchObject({
+      id: relationship.id,
+      kind: 'DATABASE',
+      joinType: null,
+      constraintName: 'fk_users_orders',
+      onDelete: 'CASCADE',
+      deferrable: true,
+    });
+  });
+
+  it('preserves manually created application joins when toggling database topology', () => {
+    const application = newRelationship(
+      'table-a',
+      'col-a-email',
+      'table-b',
+      'col-b-id',
+      'APPLICATION',
+    );
+    const base = addRelationship(documentWithServices(), application);
+    const isolated = setDatabaseTopology(base, 'DATABASE_PER_SERVICE');
+    const shared = setDatabaseTopology(isolated, 'SHARED');
+
+    expect(isolated.relationships[0].kind).toBe('APPLICATION');
+    expect(shared.relationships[0].kind).toBe('APPLICATION');
+  });
+
+  it('converts relationships when a service separates from or joins another database', () => {
+    const relationship = {
+      ...newRelationship('table-a', 'col-a-id', 'table-b', 'col-b-id'),
+      constraintName: 'fk_users_orders',
+    };
+    const base = addRelationship(documentWithServices(), relationship);
+    const separated = setServiceDatabase(base, 'service-a', 'database-a');
+
+    expect(separated.relationships[0]).toMatchObject({
+      kind: 'APPLICATION',
+      constraintName: null,
+    });
+
+    const shared = setServiceDatabase(
+      separated,
+      'service-a',
+      databaseIdForService(separated, 'service-b')!,
+    );
+    expect(shared.relationships[0]).toMatchObject({
+      kind: 'DATABASE',
+      constraintName: 'fk_users_orders',
+    });
+  });
+
+  it('stores manually rerouted relationship vertices in canvas metadata', () => {
+    const relationship = newRelationship('table-a', 'col-a-id', 'table-b', 'col-b-id');
+    const base = addRelationship(documentWithTables(), relationship);
+    const rerouted = updateRelationshipRoute(base, relationship.id, [{ x: 180.4, y: 120.7 }]);
+
+    expect(rerouted.canvas.relationshipMeta?.[relationship.id]?.routeVertices).toEqual([
+      { x: 180, y: 121 },
+    ]);
+  });
+
+  it('keeps manually sized service groups fixed until auto-fit is re-enabled', () => {
+    const base = documentWithTables();
+    const service = {
+      ...newService(1, -40, -90),
+      id: 'service-a',
+      tableIds: ['table-a'],
+      width: 720,
+      height: 460,
+      autoSize: false,
+    };
+    const document = setServices(base, [service]);
+    const movedTable = moveTable(document, 'table-a', 120, 80);
+
+    expect(syncServiceBounds(document).canvas.services?.[0]).toMatchObject({
+      width: 720,
+      height: 460,
+      autoSize: false,
+    });
+    expect(movedTable.canvas.services?.[0]).toMatchObject({ width: 720, height: 460 });
+    expect(updateService(document, service.id, { autoSize: true }).canvas.services?.[0])
+      .toMatchObject({ width: 340, height: 208, autoSize: true });
   });
 
   it('renumbers ordinals after a column delete before allocating the next one', () => {

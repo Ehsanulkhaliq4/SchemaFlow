@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.springframework.http.HttpStatus;
@@ -60,12 +61,36 @@ public class ExportFacade {
 
     public ExcelPreviewResponse previewExcel(ExportRequest request) {
         Scoped scoped = scoped(request);
-        return excelExportService.preview(scoped.model(), scoped.warnings());
+        return excelRequest(
+                () -> excelExportService.preview(scoped.model(), scoped.warnings()),
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                "EXCEL_EXPORT_INVALID");
+    }
+
+    public ExcelPreviewResponse previewExcel(
+            ExportRequest request, byte[] template, String templateName) {
+        Scoped scoped = scoped(request);
+        return excelRequest(
+                () -> excelExportService.preview(
+                        scoped.model(), scoped.warnings(), template, templateName),
+                HttpStatus.BAD_REQUEST,
+                "INVALID_EXCEL_TEMPLATE");
     }
 
     public byte[] exportExcel(ExportRequest request) {
         Scoped scoped = scoped(request);
-        return excelExportService.generate(scoped.model(), scoped.warnings());
+        return excelRequest(
+                () -> excelExportService.generate(scoped.model(), scoped.warnings()),
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                "EXCEL_EXPORT_INVALID");
+    }
+
+    public byte[] exportExcel(ExportRequest request, byte[] template) {
+        Scoped scoped = scoped(request);
+        return excelRequest(
+                () -> excelExportService.generate(scoped.model(), scoped.warnings(), template),
+                HttpStatus.BAD_REQUEST,
+                "INVALID_EXCEL_TEMPLATE");
     }
 
     public SqlPreviewResponse previewSql(ExportRequest request) {
@@ -139,6 +164,15 @@ public class ExportFacade {
 
     private static List<ExportIssue> filter(List<ExportIssue> issues, String severity) {
         return issues.stream().filter(issue -> severity.equals(issue.severity())).toList();
+    }
+
+    private static <T> T excelRequest(
+            Supplier<T> action, HttpStatus status, String code) {
+        try {
+            return action.get();
+        } catch (IllegalArgumentException exception) {
+            throw new ApiException(status, code, exception.getMessage());
+        }
     }
 
     private static String safeZipName(String fileName) {

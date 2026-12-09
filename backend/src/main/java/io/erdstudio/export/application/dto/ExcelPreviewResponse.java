@@ -9,5 +9,8 @@ public record ExcelPreviewResponse(
         List<ExcelSheetDto> sheets,
         List<ExportIssue> issues,
         int mappedTables,
-        int mappedColumns) {
+        int mappedColumns,
+        int worksheetCount,
+        int serviceCount,
+        int unassignedTableCount) {
 }

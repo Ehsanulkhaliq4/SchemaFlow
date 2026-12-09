@@ -1,15 +1,19 @@
-<div class="auth-shell">
-  <nav class="auth-nav">
-    <div class="auth-nav-brand">
+<div class="auth-shell login-shell">
+  <nav class="auth-nav" aria-label="Main navigation">
+    <a class="auth-nav-brand" routerLink="/login" aria-label="ER Studio home">
       <span class="auth-nav-logo" aria-hidden="true">
         <mat-icon>schema</mat-icon>
       </span>
-      <span class="auth-nav-name">ER Studio</span>
-      <span class="auth-nav-tag">Design workspace</span>
-    </div>
+      <span class="auth-nav-copy">
+        <span class="auth-nav-name">ER<span class="auth-nav-accent">Studio</span></span>
+        <span class="auth-nav-tag">Schema design workspace</span>
+      </span>
+    </a>
     <div class="auth-nav-links">
-      <a mat-button routerLink="/login" class="auth-nav-link active">Sign in</a>
-      <a mat-flat-button color="primary" routerLink="/register" class="auth-nav-cta">Create account</a>
+      <a mat-button routerLink="/login" class="auth-nav-link active" aria-current="page">Sign in</a>
+      <a mat-flat-button color="primary" routerLink="/register" class="auth-nav-cta">
+        Create account <mat-icon>arrow_forward</mat-icon>
+      </a>
     </div>
   </nav>
 
@@ -112,7 +116,14 @@
 
           <mat-form-field appearance="outline" class="full-width">
             <mat-label>Password</mat-label>
-            <input matInput type="password" formControlName="password" autocomplete="current-password" />
+            <input matInput [type]="passwordVisible() ? 'text' : 'password'"
+                   formControlName="password" autocomplete="current-password" />
+            <button mat-icon-button matSuffix type="button"
+                    (click)="togglePasswordVisibility()"
+                    [attr.aria-label]="passwordVisible() ? 'Hide password' : 'Show password'"
+                    [attr.aria-pressed]="passwordVisible()">
+              <mat-icon>{{ passwordVisible() ? 'visibility_off' : 'visibility' }}</mat-icon>
+            </button>
             @if (form.controls.password.hasError('required')) {
               <mat-error>Password is required</mat-error>
             }

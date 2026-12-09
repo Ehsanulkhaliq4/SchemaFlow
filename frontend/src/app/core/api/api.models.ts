@@ -57,6 +57,7 @@ export type RelationshipVisibility =
 
 export type DatabaseType = 'POSTGRESQL' | 'MYSQL';
 export type RelationshipKind = 'DATABASE' | 'APPLICATION';
+export type DatabaseTopology = 'SHARED' | 'DATABASE_PER_SERVICE';
 export type Cardinality =
   | 'ONE_TO_ONE'
   | 'ONE_TO_MANY'
@@ -147,6 +148,8 @@ export interface ServiceMeta {
   width: number;
   height: number;
   collapsed: boolean;
+  autoSize?: boolean;
+  databaseId?: string;
   metadata: Record<string, string>;
   tableIds: string[];
 }
@@ -172,6 +175,7 @@ export interface RelationshipVisualMeta {
   targetServiceId: string | null;
   warning: string | null;
   metadata: Record<string, string>;
+  routeVertices?: Array<{ x: number; y: number }>;
 }
 
 /** Extra keys are round-tripped through the schemaless backend canvas_state JSONB column. */
@@ -181,6 +185,7 @@ export interface CanvasStateDto {
   dslText?: string;
   dslSignature?: string;
   services?: ServiceMeta[];
+  databaseTopology?: DatabaseTopology;
   annotations?: CanvasAnnotation[];
   sourceMap?: DslSourceMap;
   diagnostics?: DslDiagnostic[];
@@ -300,6 +305,9 @@ export interface ExcelPreviewResponse {
   issues: ExportIssue[];
   mappedTables: number;
   mappedColumns: number;
+  worksheetCount: number;
+  serviceCount: number;
+  unassignedTableCount: number;
 }
 
 export interface SqlFileDto {

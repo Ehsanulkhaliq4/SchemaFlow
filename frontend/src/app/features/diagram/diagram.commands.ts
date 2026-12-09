@@ -3,11 +3,14 @@ import type {
   CanvasStateDto,
   ColumnDto,
   ColumnVisualMeta,
+  DatabaseTopology,
   DatabaseType,
   DiagramDocumentDto,
   DslDiagnostic,
   RelationshipDto,
   RelationshipKind,
+  RelationshipVisualMeta,
+  ReferentialAction,
   ServiceMeta,
   TableDto,
   TableVisualMeta,
@@ -104,10 +107,11 @@ export function newRelationship(
   sourceColumnId: string,
   targetTableId: string,
   targetColumnId: string,
+  kind: RelationshipKind = 'DATABASE',
 ): RelationshipDto {
   return normalizeRelationship({
     id: newId(),
-    kind: 'DATABASE',
+    kind,
     name: null,
     cardinality: 'MANY_TO_ONE',
     sourceTableId,
@@ -226,6 +230,9 @@ export function setServices(
 }
 
 function boundsForService(document: DiagramDocumentDto, service: ServiceMeta): ServiceMeta {
+  if (service.autoSize === false) {
+    return service;
+  }
   const members = document.tables.filter((table) => service.tableIds.includes(table.id));
   if (!members.length) {
     return service;
@@ -259,6 +266,7 @@ export function newService(index: number, x: number, y: number): ServiceMeta {
     width: 600,
     height: 320,
     collapsed: false,
+    autoSize: true,
     metadata: {},
     tableIds: [],
   };
@@ -273,10 +281,339 @@ export function updateService(
   id: string,
   patch: Partial<Omit<ServiceMeta, 'id'>>,
 ): DiagramDocumentDto {
+  const updated = servicesOf(document).map((service) => {
+    if (service.id !== id) {
+      return service;
+    }
+    const next = { ...service, ...patch };
+    return next.autoSize === false ? next : boundsForService(document, next);
+  });
   return setServices(
     document,
-    servicesOf(document).map((service) => (service.id === id ? { ...service, ...patch } : service)),
+    updated,
   );
+}
+
+const TOPOLOGY_MANAGED = 'databasetopologymanaged';
+const TOPOLOGY_ORIGINAL_NAME = 'databasetopologyoriginalname';
+const TOPOLOGY_ORIGINAL_CONSTRAINT = 'databasetopologyoriginalconstraint';
+const TOPOLOGY_ORIGINAL_ON_DELETE = 'databasetopologyoriginalondelete';
+const TOPOLOGY_ORIGINAL_ON_UPDATE = 'databasetopologyoriginalonupdate';
+const TOPOLOGY_ORIGINAL_DEFERRABLE = 'databasetopologyoriginaldeferrable';
+const TOPOLOGY_ORIGINAL_WARNING = 'databasetopologyoriginalwarning';
+
+function serviceForTable(document: DiagramDocumentDto, tableId: string): string | null {
+  const table = document.tables.find((item) => item.id === tableId);
+  return (
+    document.canvas.tableMeta?.[tableId]?.serviceId ??
+    table?.serviceId ??
+    document.canvas.services?.find((service) => service.tableIds.includes(tableId))?.id ??
+    null
+  );
+}
+
+const LEGACY_SHARED_DATABASE_ID = 'legacy-shared-database';
+
+export interface ServiceDatabaseGroup {
+  id: string;
+  serviceIds: string[];
+  serviceNames: string[];
+}
+
+export function databaseIdForService(
+  document: DiagramDocumentDto,
+  serviceId: string,
+): string | null {
+  const service = servicesOf(document).find((item) => item.id === serviceId);
+  if (!service) {
+    return null;
+  }
+  if (service.databaseId) {
+    return service.databaseId;
+  }
+  return document.canvas.databaseTopology === 'DATABASE_PER_SERVICE'
+    ? `legacy-service-database:${service.id}`
+    : LEGACY_SHARED_DATABASE_ID;
+}
+
+export function databaseIdForTable(document: DiagramDocumentDto, tableId: string): string {
+  const serviceId = serviceForTable(document, tableId);
+  return serviceId
+    ? databaseIdForService(document, serviceId) ?? LEGACY_SHARED_DATABASE_ID
+    : LEGACY_SHARED_DATABASE_ID;
+}
+
+export function serviceDatabaseGroups(document: DiagramDocumentDto): ServiceDatabaseGroup[] {
+  const groups = new Map<string, ServiceDatabaseGroup>();
+  for (const service of servicesOf(document)) {
+    const id = databaseIdForService(document, service.id);
+    if (!id) {
+      continue;
+    }
+    const group = groups.get(id) ?? { id, serviceIds: [], serviceNames: [] };
+    group.serviceIds.push(service.id);
+    group.serviceNames.push(service.name);
+    groups.set(id, group);
+  }
+  return [...groups.values()];
+}
+
+function relationshipMeta(
+  document: DiagramDocumentDto,
+  relationship: RelationshipDto,
+): RelationshipVisualMeta {
+  const source = document.tables.find((table) => table.id === relationship.sourceTableId);
+  const target = document.tables.find((table) => table.id === relationship.targetTableId);
+  const sourceColumn = source?.columns.find((column) => column.id === relationship.sourceColumnId);
+  const targetColumn = target?.columns.find((column) => column.id === relationship.targetColumnId);
+  const existing = document.canvas.relationshipMeta?.[relationship.id];
+  return existing ?? {
+    joinCondition: `${source?.name ?? ''}.${sourceColumn?.name ?? ''} = ${target?.name ?? ''}.${targetColumn?.name ?? ''}`,
+    sourceServiceId: serviceForTable(document, relationship.sourceTableId),
+    targetServiceId: serviceForTable(document, relationship.targetTableId),
+    warning: null,
+    metadata: {},
+  };
+}
+
+function encodeNullable(value: string | null): string {
+  return value === null ? '' : `value:${encodeURIComponent(value)}`;
+}
+
+function decodeNullable(value: string | undefined): string | null {
+  return value?.startsWith('value:') ? decodeURIComponent(value.slice(6)) : null;
+}
+
+function markTopologyManaged(
+  document: DiagramDocumentDto,
+  relationship: RelationshipDto,
+  original: RelationshipDto,
+): DiagramDocumentDto {
+  const meta = relationshipMeta(document, relationship);
+  return {
+    ...document,
+    canvas: {
+      ...document.canvas,
+      relationshipMeta: {
+        ...document.canvas.relationshipMeta,
+        [relationship.id]: {
+          ...meta,
+          metadata: {
+            ...meta.metadata,
+            [TOPOLOGY_MANAGED]: 'true',
+            [TOPOLOGY_ORIGINAL_NAME]: encodeNullable(original.name),
+            [TOPOLOGY_ORIGINAL_CONSTRAINT]: encodeNullable(original.constraintName),
+            [TOPOLOGY_ORIGINAL_ON_DELETE]: encodeNullable(original.onDelete),
+            [TOPOLOGY_ORIGINAL_ON_UPDATE]: encodeNullable(original.onUpdate),
+            [TOPOLOGY_ORIGINAL_DEFERRABLE]: String(original.deferrable),
+            [TOPOLOGY_ORIGINAL_WARNING]: encodeNullable(meta.warning),
+          },
+        },
+      },
+    },
+  };
+}
+
+function clearTopologyManagedMetadata(
+  document: DiagramDocumentDto,
+  relationshipId: string,
+): DiagramDocumentDto {
+  const meta = document.canvas.relationshipMeta?.[relationshipId];
+  if (!meta || meta.metadata[TOPOLOGY_MANAGED] !== 'true') {
+    return document;
+  }
+  const metadata = { ...meta.metadata };
+  for (const key of [
+    TOPOLOGY_MANAGED,
+    TOPOLOGY_ORIGINAL_NAME,
+    TOPOLOGY_ORIGINAL_CONSTRAINT,
+    TOPOLOGY_ORIGINAL_ON_DELETE,
+    TOPOLOGY_ORIGINAL_ON_UPDATE,
+    TOPOLOGY_ORIGINAL_DEFERRABLE,
+    TOPOLOGY_ORIGINAL_WARNING,
+  ]) {
+    delete metadata[key];
+  }
+  return {
+    ...document,
+    canvas: {
+      ...document.canvas,
+      relationshipMeta: {
+        ...document.canvas.relationshipMeta,
+        [relationshipId]: { ...meta, metadata },
+      },
+    },
+  };
+}
+
+export function markRelationshipTopologyManaged(
+  document: DiagramDocumentDto,
+  relationshipId: string,
+): DiagramDocumentDto {
+  const relationship = document.relationships.find((item) => item.id === relationshipId);
+  if (!relationship || relationship.kind !== 'APPLICATION') {
+    return document;
+  }
+  const original = {
+    ...relationship,
+    kind: 'DATABASE' as const,
+    joinType: null,
+    constraintName: null,
+    onDelete: null,
+    onUpdate: null,
+    deferrable: false,
+  };
+  return markTopologyManaged(document, relationship, original);
+}
+
+function referentialAction(value: string | null): ReferentialAction | null {
+  const actions: ReferentialAction[] = [
+    'NO_ACTION',
+    'RESTRICT',
+    'CASCADE',
+    'SET_NULL',
+    'SET_DEFAULT',
+  ];
+  return value && actions.includes(value as ReferentialAction) ? value as ReferentialAction : null;
+}
+
+function restoreTopologyManagedRelationship(
+  document: DiagramDocumentDto,
+  relationship: RelationshipDto,
+  meta: RelationshipVisualMeta,
+): DiagramDocumentDto {
+  const updated = normalizeRelationship({
+    ...relationship,
+    kind: 'DATABASE',
+    name: decodeNullable(meta.metadata[TOPOLOGY_ORIGINAL_NAME]),
+    constraintName: decodeNullable(meta.metadata[TOPOLOGY_ORIGINAL_CONSTRAINT]),
+    onDelete: referentialAction(decodeNullable(meta.metadata[TOPOLOGY_ORIGINAL_ON_DELETE])),
+    onUpdate: referentialAction(decodeNullable(meta.metadata[TOPOLOGY_ORIGINAL_ON_UPDATE])),
+    deferrable: meta.metadata[TOPOLOGY_ORIGINAL_DEFERRABLE] === 'true',
+  });
+  const metadata = { ...meta.metadata };
+  for (const key of [
+    TOPOLOGY_MANAGED,
+    TOPOLOGY_ORIGINAL_NAME,
+    TOPOLOGY_ORIGINAL_CONSTRAINT,
+    TOPOLOGY_ORIGINAL_ON_DELETE,
+    TOPOLOGY_ORIGINAL_ON_UPDATE,
+    TOPOLOGY_ORIGINAL_DEFERRABLE,
+    TOPOLOGY_ORIGINAL_WARNING,
+  ]) {
+    delete metadata[key];
+  }
+  return {
+    ...document,
+    relationships: document.relationships.map((item) =>
+      item.id === relationship.id ? updated : item,
+    ),
+    canvas: {
+      ...document.canvas,
+      relationshipMeta: {
+        ...document.canvas.relationshipMeta,
+        [relationship.id]: {
+          ...meta,
+          warning: decodeNullable(meta.metadata[TOPOLOGY_ORIGINAL_WARNING]),
+          metadata,
+        },
+      },
+    },
+  };
+}
+
+function clearConvertedForeignKeyFlags(
+  document: DiagramDocumentDto,
+  convertedColumnIds: ReadonlySet<string>,
+): DiagramDocumentDto {
+  const source = document.canvas.columnMeta;
+  if (!source || convertedColumnIds.size === 0) {
+    return document;
+  }
+  const databaseColumns = new Set(
+    document.relationships
+      .filter((relationship) => relationship.kind === 'DATABASE')
+      .flatMap((relationship) => [
+        relationship.sourceColumnId,
+        relationship.targetColumnId,
+      ]),
+  );
+  const columnMeta = { ...source };
+  for (const columnId of convertedColumnIds) {
+    const meta = columnMeta[columnId];
+    if (!meta || databaseColumns.has(columnId)) {
+      continue;
+    }
+    const metadata = { ...meta.metadata };
+    delete metadata['referencesTable'];
+    delete metadata['referencesColumn'];
+    delete metadata['referencestable'];
+    delete metadata['referencescolumn'];
+    columnMeta[columnId] = { ...meta, foreignKey: false, metadata };
+  }
+  return { ...document, canvas: { ...document.canvas, columnMeta } };
+}
+
+function syncDatabaseRelationships(document: DiagramDocumentDto): DiagramDocumentDto {
+  let next = document;
+  const convertedColumnIds = new Set<string>();
+  for (const relationship of document.relationships) {
+    const sharesDatabase =
+      databaseIdForTable(document, relationship.sourceTableId) ===
+      databaseIdForTable(document, relationship.targetTableId);
+    const meta = next.canvas.relationshipMeta?.[relationship.id];
+    if (relationship.kind === 'DATABASE' && !sharesDatabase) {
+      const updated = normalizeRelationship({ ...relationship, kind: 'APPLICATION' });
+      convertedColumnIds.add(relationship.sourceColumnId);
+      convertedColumnIds.add(relationship.targetColumnId);
+      next = {
+        ...next,
+        relationships: next.relationships.map((item) =>
+          item.id === relationship.id ? updated : item,
+        ),
+      };
+      next = markTopologyManaged(next, updated, relationship);
+    } else if (
+      relationship.kind === 'APPLICATION' &&
+      sharesDatabase &&
+      meta?.metadata[TOPOLOGY_MANAGED] === 'true'
+    ) {
+      next = restoreTopologyManagedRelationship(next, relationship, meta);
+    }
+  }
+  next = clearConvertedForeignKeyFlags(next, convertedColumnIds);
+  return syncForeignKeyFlags(next);
+}
+
+export function setServiceDatabase(
+  document: DiagramDocumentDto,
+  serviceId: string,
+  databaseId: string,
+): DiagramDocumentDto {
+  const service = servicesOf(document).find((item) => item.id === serviceId);
+  if (!service || !databaseId.trim() || databaseIdForService(document, serviceId) === databaseId) {
+    return document;
+  }
+  const services = servicesOf(document).map((item) =>
+    item.id === serviceId ? { ...item, databaseId } : item,
+  );
+  return syncDatabaseRelationships({
+    ...document,
+    canvas: { ...document.canvas, services },
+  });
+}
+
+export function setDatabaseTopology(
+  document: DiagramDocumentDto,
+  topology: DatabaseTopology,
+): DiagramDocumentDto {
+  if ((document.canvas.databaseTopology ?? 'SHARED') === topology) {
+    return document;
+  }
+  return syncDatabaseRelationships({
+    ...document,
+    canvas: { ...document.canvas, databaseTopology: topology },
+  });
 }
 
 export function moveService(
@@ -793,12 +1130,46 @@ export function updateRelationship(
   ) {
     return document;
   }
-  return syncForeignKeyFlags({
-    ...document,
+  const markerCleared = updated.kind === current.kind
+    ? document
+    : clearTopologyManagedMetadata(document, id);
+  const next = syncForeignKeyFlags({
+    ...markerCleared,
     relationships: document.relationships.map((relationship) =>
       relationship.id === id ? updated : relationship,
     ),
   });
+  return next;
+}
+
+export function updateRelationshipRoute(
+  document: DiagramDocumentDto,
+  id: string,
+  routeVertices: Array<{ x: number; y: number }>,
+): DiagramDocumentDto {
+  const relationship = document.relationships.find((item) => item.id === id);
+  if (!relationship || !routeVertices.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))) {
+    return document;
+  }
+  const current = document.canvas.relationshipMeta?.[id];
+  const vertices = routeVertices.map(({ x, y }) => ({ x: Math.round(x), y: Math.round(y) }));
+  if (JSON.stringify(current?.routeVertices ?? []) === JSON.stringify(vertices)) {
+    return document;
+  }
+  return {
+    ...document,
+    canvas: {
+      ...document.canvas,
+      relationshipMeta: {
+        ...document.canvas.relationshipMeta,
+        [id]: {
+          ...relationshipMeta(document, relationship),
+          ...current,
+          routeVertices: vertices,
+        },
+      },
+    },
+  };
 }
 
 export function removeRelationship(

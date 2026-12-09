@@ -72,15 +72,15 @@ import { DiagramStore } from '../../state/diagram.store';
       border: 1px solid color-mix(in srgb, var(--table-color) 45%, #b9c5d8);
       border-radius: 8px;
       background: #ffffff;
-      color: #1c2434;
+      color: var(--app-ink);
       box-shadow: 0 4px 12px rgb(30 45 75 / 12%);
       transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
       font-family: 'Inter', 'Segoe UI', sans-serif;
     }
     .table:hover { border-color: var(--table-color); box-shadow: 0 8px 18px rgb(30 45 75 / 18%); }
-    .table.selected { border-color: #3f51b5; box-shadow: 0 0 0 2px rgb(63 81 181 / 20%), 0 8px 18px rgb(30 45 75 / 18%); }
+    .table.selected { border-color: var(--app-primary); box-shadow: 0 0 0 2px rgb(64 88 181 / 20%), 0 8px 18px rgb(30 45 75 / 18%); }
     .table.matched { border-color: #f59e0b; }
-    .table.related { border-color: #3f51b5; box-shadow: 0 0 0 1px rgb(63 81 181 / 22%); }
+    .table.related { border-color: var(--app-primary); box-shadow: 0 0 0 1px rgb(64 88 181 / 22%); }
     .table-header {
       height: 34px;
       display: flex;
@@ -120,8 +120,8 @@ import { DiagramStore } from '../../state/diagram.store';
       border-left: 2px solid transparent;
       border-top: 1px solid #edf1f7;
     }
-    .column-row:hover { background: #f2f5ff; }
-    .column-row.highlighted { background: #e8eeff; border-left-color: #3f51b5; }
+    .column-row:hover { background: var(--app-surface-soft); }
+    .column-row.highlighted { background: var(--app-primary-soft); border-left-color: var(--app-primary); }
     .column-row.foreign .column-name { color: #1e6f5c; }
     .key {
       min-width: 18px;
@@ -133,8 +133,8 @@ import { DiagramStore } from '../../state/diagram.store';
     .key.pk { color: #b8860b; }
     .key.fk { color: #2563eb; }
     .key.unique:not(.pk) { color: #7c4dff; }
-    .column-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1c2434; }
-    .column-type { color: #66738a; font-size: 10px; max-width: 82px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .column-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--app-ink); }
+    .column-type { color: var(--app-muted); font-size: 10px; max-width: 82px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .default-mark, .required-mark { font-size: 10px; color: #8794aa; }
     .required-mark { color: #d14343; }
   `,

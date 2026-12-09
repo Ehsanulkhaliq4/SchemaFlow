@@ -5,6 +5,7 @@ import { apiError } from '../core/api/api.client';
 import type {
   ColumnDto,
   CreateDiagramRequest,
+  DatabaseTopology,
   DiagramDocumentDto,
   RelationshipDto,
   ServiceMeta,
@@ -21,6 +22,7 @@ import {
   addTable,
   moveService,
   moveTable,
+  markRelationshipTopologyManaged,
   newColumn,
   newId,
   newService,
@@ -33,6 +35,8 @@ import {
   duplicateTable,
   servicesOf,
   setDslState,
+  setDatabaseTopology,
+  setServiceDatabase,
   setLayout,
   setViewport,
   toggleService,
@@ -41,6 +45,7 @@ import {
   updateColumnProperties,
   updateDocumentMeta,
   updateRelationship,
+  updateRelationshipRoute,
   updateService,
   updateTable,
   updateTableMeta,
@@ -512,11 +517,17 @@ export const DiagramStore = signalStore(
       );
       store.select({ kind: 'table', id: tableId });
     },
-    addRelationship(relationship: RelationshipDto): void {
+    addRelationship(relationship: RelationshipDto, topologyManaged = false): void {
       const before = store.document();
       store.execute('Add relationship', (document) => {
-        const next = addRelationship(document, relationship);
-        return next === document ? document : regenerateDslFromDocument(next);
+        let next = addRelationship(document, relationship);
+        if (next === document) {
+          return document;
+        }
+        if (topologyManaged) {
+          next = markRelationshipTopologyManaged(next, relationship.id);
+        }
+        return regenerateDslFromDocument(next);
       });
       // A rejected duplicate must not leave an inspector selection pointing at a
       // relationship that was never added to canonical state.
@@ -529,6 +540,11 @@ export const DiagramStore = signalStore(
         const next = updateRelationship(document, id, patch);
         return next === document ? document : patchDslText(next, { kind: 'relationship', id });
       });
+    },
+    updateRelationshipRoute(id: string, routeVertices: Array<{ x: number; y: number }>): void {
+      store.execute('Reroute relationship', (document) =>
+        updateRelationshipRoute(document, id, routeVertices),
+      );
     },
     deleteRelationship(id: string): void {
       store.execute('Delete relationship', (document) =>
@@ -557,6 +573,18 @@ export const DiagramStore = signalStore(
       store.execute('Edit service group', (document) =>
         patchDslText(updateService(document, id, patch), { kind: 'service', id }),
       );
+    },
+    updateServiceDatabase(id: string, databaseId: string): void {
+      store.execute('Change service database', (document) => {
+        const next = setServiceDatabase(document, id, databaseId);
+        return next === document ? document : regenerateDslFromDocument(next);
+      });
+    },
+    updateDatabaseTopology(topology: DatabaseTopology): void {
+      store.execute('Change database topology', (document) => {
+        const next = setDatabaseTopology(document, topology);
+        return next === document ? document : regenerateDslFromDocument(next);
+      });
     },
     toggleServiceGroup(id: string): void {
       store.execute('Toggle service group', (document) => toggleService(document, id));

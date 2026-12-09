@@ -1,5 +1,12 @@
 import { inject, Injectable } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import {
+  catchError,
+  firstValueFrom,
+  Observable,
+  throwError,
+  TimeoutError,
+  timeout,
+} from 'rxjs';
 import { ApiClient } from '../../core/api/api.client';
 import type {
   DiagramDocumentDto,
@@ -8,6 +15,9 @@ import type {
   ExportValidationResponse,
   SqlPreviewResponse,
 } from '../../core/api/api.models';
+
+const EXPORT_REQUEST_TIMEOUT_MS = 60_000;
+const EXCEL_PREVIEW_TIMEOUT_MS = 20_000;
 
 export interface ExportOptions {
   serviceIds?: string[];
@@ -22,37 +32,61 @@ export class ExportService {
   private readonly api = inject(ApiClient);
 
   validate(document: DiagramDocumentDto, options: ExportOptions = {}): Promise<ExportValidationResponse> {
-    return firstValueFrom(this.api.post<ExportValidationResponse>('export/validate', this.request(document, options)));
-  }
-
-  previewExcel(document: DiagramDocumentDto, options: ExportOptions = {}): Promise<ExcelPreviewResponse> {
-    return firstValueFrom(
-      this.api.post<ExcelPreviewResponse>('export/excel/preview', this.request(document, options)),
+    return this.request(
+      this.api.post<ExportValidationResponse>('export/validate', this.requestBody(document, options)),
     );
   }
 
-  downloadExcel(document: DiagramDocumentDto, options: ExportOptions = {}): Promise<void> {
-    return this.download('export/excel', this.request(document, options), `${this.fileName(document.name)}.xlsx`);
+  previewExcel(document: DiagramDocumentDto, options: ExportOptions = {}): Promise<ExcelPreviewResponse> {
+    return this.request(
+      this.api.post<ExcelPreviewResponse>(
+        'export/excel/preview',
+        this.requestBody(document, options),
+      ),
+      EXCEL_PREVIEW_TIMEOUT_MS,
+    );
+  }
+
+  downloadExcel(
+    document: DiagramDocumentDto,
+    options: ExportOptions = {},
+    fileName?: string,
+  ): Promise<void> {
+    return this.download(
+      'export/excel',
+      this.requestBody(document, options),
+      this.withExtension(fileName, 'xlsx') || `${this.fileName(document.name)}.xlsx`,
+    );
   }
 
   previewSql(document: DiagramDocumentDto, options: ExportOptions = {}): Promise<SqlPreviewResponse> {
-    return firstValueFrom(this.api.post<SqlPreviewResponse>('export/sql/preview', this.request(document, options)));
+    return this.request(
+      this.api.post<SqlPreviewResponse>('export/sql/preview', this.requestBody(document, options)),
+    );
   }
 
   downloadSql(document: DiagramDocumentDto, fileName: string, serviceId: string): Promise<void> {
     return this.download(
       'export/sql',
-      this.request(document, { serviceId }),
+      this.requestBody(document, { serviceId }),
       fileName.endsWith('.sql') ? fileName : `${fileName}.sql`,
     );
   }
 
-  downloadSqlZip(document: DiagramDocumentDto, options: ExportOptions = {}): Promise<void> {
-    return this.download('export/sql/zip', this.request(document, options), `${this.fileName(document.name)}-sql.zip`);
+  downloadSqlZip(
+    document: DiagramDocumentDto,
+    options: ExportOptions = {},
+    fileName?: string,
+  ): Promise<void> {
+    return this.download(
+      'export/sql/zip',
+      this.requestBody(document, options),
+      this.withExtension(fileName, 'zip') || `${this.fileName(document.name)}-sql.zip`,
+    );
   }
 
   private download(path: string, body: ExportRequest, fileName: string): Promise<void> {
-    return firstValueFrom(this.api.postBlob(path, body)).then((blob) => {
+    return this.request(this.api.postBlob(path, body)).then((blob) => {
       const url = URL.createObjectURL(blob);
       const anchor = globalThis.document.createElement('a');
       anchor.href = url;
@@ -64,7 +98,7 @@ export class ExportService {
     });
   }
 
-  private request(document: DiagramDocumentDto, options: ExportOptions): ExportRequest {
+  private requestBody(document: DiagramDocumentDto, options: ExportOptions): ExportRequest {
     return {
       document,
       serviceIds: options.serviceIds ?? [],
@@ -74,7 +108,37 @@ export class ExportService {
     };
   }
 
+  private request<T>(
+    observable: Observable<T>,
+    timeoutMs = EXPORT_REQUEST_TIMEOUT_MS,
+  ): Promise<T> {
+    return firstValueFrom(
+      observable.pipe(
+        timeout({ first: timeoutMs }),
+        catchError((error: unknown) =>
+          error instanceof TimeoutError
+            ? throwError(() => new Error('Export request timed out. Please try again.'))
+            : throwError(() => error),
+        ),
+      ),
+    );
+  }
+
   private fileName(name: string): string {
     return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'database-design';
+  }
+
+  /**
+   * Normalizes a user-chosen download name: removes characters the OS rejects,
+   * strips a duplicate export extension and appends the required one.
+   */
+  private withExtension(fileName: string | undefined, extension: string): string {
+    const base = (fileName ?? '')
+      .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/\.(xlsx|sql|zip)$/i, '')
+      .replace(/[.\s]+$/g, '');
+    return base ? `${base}.${extension}` : '';
   }
 }

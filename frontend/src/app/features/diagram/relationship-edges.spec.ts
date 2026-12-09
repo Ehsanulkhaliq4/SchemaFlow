@@ -58,6 +58,30 @@ describe('relationship edge projection', () => {
     expect(specs[0].label).toContain('many to one');
   });
 
+  it('projects persisted route vertices onto the rendered edge', () => {
+    const relationship = newRelationship('users', 'users-id', 'user_roles', 'roles-user-id');
+    const documentWithRoute: DiagramDocumentDto = {
+      ...document([relationship]),
+      canvas: {
+        ...emptyDocument('doc', 'project', 'Demo').canvas,
+        relationshipMeta: {
+          [relationship.id]: {
+            joinCondition: 'users.id = user_roles.user_id',
+            sourceServiceId: null,
+            targetServiceId: null,
+            warning: null,
+            metadata: {},
+            routeVertices: [{ x: 220, y: 90 }],
+          },
+        },
+      },
+    };
+
+    expect(relationshipEdgeSpecs(documentWithRoute, 'ALL')[0].vertices).toEqual([
+      { x: 220, y: 90 },
+    ]);
+  });
+
   it('does not change edge specs when either or both tables move repeatedly', () => {
     const relationship = newRelationship('users', 'users-id', 'user_roles', 'roles-user-id');
     const original = document([relationship]);

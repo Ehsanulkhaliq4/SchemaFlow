@@ -32,13 +32,18 @@ public class ExportModelFactory {
             "x", "y", "width", "height", "tableids", "metadata");
     private static final Set<String> TABLE_KEYS = Set.of(
             "serviceid", "service", "icon", "color", "collapsed", "comment",
-            "description", "sheet", "worksheet", "requirement", "requirementtype", "metadata");
-    private static final Set<String> COLUMN_KEYS = Set.of("foreignkey", "comment", "metadata");
+            "description", "sheet", "worksheet", "requirement", "requirementtype", "metadata",
+            "domain", "group", "subgroup", "type", "tabletype");
+    private static final Set<String> COLUMN_KEYS = Set.of(
+            "foreignkey", "comment", "metadata", "keys", "key", "keytype",
+            "referencescolumn", "referencestable", "samplevalue", "samplevalues");
     private static final Set<String> NESTED_VALUE_KEYS = Set.of(
             "icon", "color", "collapsed", "comment", "description", "requirement",
             "requirementtype", "default", "index", "indexed", "constraint", "constraints",
             "fk", "pk", "unique", "name", "join", "jointype", "cardinality", "ondelete",
-            "onupdate", "deferrable", "sheet", "worksheet", "serviceid");
+            "onupdate", "deferrable", "sheet", "worksheet", "serviceid",
+            "domain", "group", "subgroup", "type", "tabletype", "keys", "key",
+            "keytype", "referencescolumn", "referencestable", "samplevalue", "samplevalues");
 
     /** Builds the model and records metadata that cannot be represented in either target. */
     public ExportModel build(DiagramDocumentDto document, ExportRequest request, List<ExportIssue> issues) {
@@ -48,8 +53,8 @@ public class ExportModelFactory {
         Map<String, Map<String, Object>> columnMeta = mapOfMaps(extra.get("columnMeta"));
         Map<String, Map<String, Object>> relationshipMeta = mapOfMaps(extra.get("relationshipMeta"));
 
-        Set<String> usedSheets = new HashSet<>(ExcelTemplate.SHEET_NAMES);
-        List<ExportServiceInfo> services = buildServices(extra, request, issues, usedSheets);
+        Set<String> usedSheets = new HashSet<>();
+        List<ExportServiceInfo> services = buildServices(extra, issues, usedSheets);
         boolean needsDefault = nullSafe(document.tables()).stream().anyMatch(table -> {
             String serviceId = metaString(
                     tableMeta.getOrDefault(table.id().toString(), Map.of()),
@@ -60,13 +65,10 @@ public class ExportModelFactory {
                             || service.databaseName().equalsIgnoreCase(serviceId));
         });
         if (needsDefault && services.stream().noneMatch(service -> service.id().equals(DEFAULT_SERVICE_ID))) {
-            String explicit = request.safeSheetMappings().get(DEFAULT_SERVICE_ID);
-            String sheetName = explicit != null && !explicit.isBlank()
-                    && ExcelTemplate.contains(explicit)
-                    ? ExcelTemplate.exactName(explicit)
-                    : ExcelTemplate.SHEET_NAMES.get(1);
+            String sheetName = ExcelTemplate.generatedSheetName("Unassigned", usedSheets);
+            usedSheets.add(sheetName);
             services.add(new ExportServiceInfo(
-                    DEFAULT_SERVICE_ID, "Default", "default", "default.sql",
+                    DEFAULT_SERVICE_ID, "Unassigned", "default", "default.sql",
                     sheetName, false, "Tables not assigned to a service", Map.of()));
         }
 
@@ -76,7 +78,7 @@ public class ExportModelFactory {
             String rawService = metaString(meta, "serviceId", "service", "database");
             ExportServiceInfo service = resolveService(rawService, services);
             String serviceId = service == null ? DEFAULT_SERVICE_ID : service.id();
-            String serviceName = service == null ? "Default" : service.name();
+            String serviceName = service == null ? "Unassigned" : service.name();
             List<ExportColumnModel> columns = new ArrayList<>();
             for (ColumnDto column : nullSafe(table.columns())) {
                 Map<String, Object> colMeta = columnMeta.getOrDefault(
@@ -187,7 +189,6 @@ public class ExportModelFactory {
 
     private List<ExportServiceInfo> buildServices(
             Map<String, Object> extra,
-            ExportRequest request,
             List<ExportIssue> issues,
             Set<String> usedSheets) {
         List<ExportServiceInfo> services = new ArrayList<>();
@@ -210,7 +211,7 @@ public class ExportModelFactory {
                     ? ExcelTemplate.fileName(database)
                     : (fileHint.toLowerCase(Locale.ROOT).endsWith(".sql")
                             ? fileHint : fileHint + ".sql");
-            String sheet = resolveSheet(id, name, map, request, issues, usedSheets);
+            String sheet = resolveSheet(name, issues, usedSheets);
             services.add(new ExportServiceInfo(
                     id, name, database, fileName, sheet,
                     !ExcelTemplate.contains(sheet),
@@ -222,46 +223,19 @@ public class ExportModelFactory {
     }
 
     private String resolveSheet(
-            String serviceId,
-            String serviceName,
-            Map<String, Object> metadata,
-            ExportRequest request,
-            List<ExportIssue> issues,
-            Set<String> usedSheets) {
-        String explicit = request.safeSheetMappings().get(serviceId);
-        if (explicit != null && !explicit.isBlank()) {
-            if (ExcelTemplate.NEW_SHEET.equalsIgnoreCase(explicit)) {
-                String created = ExcelTemplate.generatedSheetName(serviceName, usedSheets);
-                usedSheets.add(created);
-                issues.add(ExportIssue.warning("SHEET_CREATED",
-                        "Created worksheet '" + created + "' for service '" + serviceName + "'"));
-                return created;
-            }
-            String exact = ExcelTemplate.exactName(explicit);
-            if (exact != null) {
-                return exact;
-            }
-            String created = ExcelTemplate.generatedSheetName(explicit, usedSheets);
-            usedSheets.add(created);
-            issues.add(ExportIssue.warning("SHEET_CREATED",
-                    "Worksheet '" + explicit + "' is not in the template; created '" + created + "'"));
-            return created;
-        }
-        String fromMetadata = firstString(metadata, "sheet", "worksheet");
-        if (fromMetadata == null) {
-            fromMetadata = firstString(
-                    ExcelTemplate.objectMap(metadata.get("metadata")), "sheet", "worksheet");
-        }
-        if (fromMetadata != null && ExcelTemplate.contains(fromMetadata)) {
-            return ExcelTemplate.exactName(fromMetadata);
-        }
-        if (ExcelTemplate.contains(serviceName)) {
-            return ExcelTemplate.exactName(serviceName);
-        }
+            String serviceName, List<ExportIssue> issues, Set<String> usedSheets) {
+        boolean collision = ExcelTemplate.containsIgnoreCase(usedSheets,
+                ExcelTemplate.worksheetBaseName(serviceName));
+        String base = ExcelTemplate.worksheetBaseName(serviceName);
         String created = ExcelTemplate.generatedSheetName(serviceName, usedSheets);
         usedSheets.add(created);
-        issues.add(ExportIssue.warning("SHEET_CREATED",
-                "Service '" + serviceName + "' has no template worksheet; created '" + created + "'"));
+        if (!base.equals(serviceName.trim())) {
+            issues.add(ExportIssue.warning("SHEET_NAME_SANITIZED",
+                    "Service '" + serviceName + "' uses valid worksheet name '" + created + "'"));
+        } else if (collision) {
+            issues.add(ExportIssue.warning("SHEET_NAME_COLLISION",
+                    "Service '" + serviceName + "' uses unique worksheet name '" + created + "'"));
+        }
         return created;
     }
 

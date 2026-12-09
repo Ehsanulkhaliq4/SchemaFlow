@@ -4,26 +4,26 @@
   gap: 16px;
   padding: 8px 16px;
   font-size: 13px;
-  color: #40506b;
+  color: var(--app-text);
 }
 
 .badge {
   padding: 3px 8px;
   border-radius: 4px;
-  background: #dff3e4;
-  color: #17632c;
+  background: #e7f5eb;
+  color: var(--app-success);
   font-weight: 700;
   letter-spacing: 0.04em;
 }
 
 .badge-down {
-  background: #fde8ec;
-  color: #b00020;
+  background: #fff0f1;
+  color: var(--app-danger);
 }
 
 .health-error,
 .checked-at {
-  color: #7a869a;
+  color: var(--app-muted);
 }
 
 .checked-at {

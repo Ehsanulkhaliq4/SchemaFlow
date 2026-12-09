@@ -73,12 +73,12 @@ function registerLanguage(monaco: MonacoApi): void {
     keywords: ['service', 'table', 'pk', 'fk', 'unique', 'nullable', 'not', 'null', 'identity', 'default', 'comment'],
     tokenizer: {
       root: [
+        [/#[\da-fA-F]{3,8}\b/, 'number.hex'],
         [/#.*$/, 'comment'],
         [/\/\/.*$/, 'comment'],
         [/--.*$/, 'comment'],
         [/"([^"\\]|\\.)*"/, 'string'],
         [/'([^'\\]|\\.)*'/, 'string'],
-        [/#[\da-fA-F]{3,8}\b/, 'number.hex'],
         [/\b(?:service|table)\b/, 'keyword'],
         [/\b(?:pk|fk|unique|nullable|not\s+null|identity|default|comment)\b/i, 'keyword.modifier'],
         [/\b(?:BIGINT|INTEGER|INT|SMALLINT|SERIAL|BIGSERIAL|UUID|VARCHAR|CHAR|TEXT|BOOLEAN|BOOL|NUMERIC|DECIMAL|DOUBLE|REAL|FLOAT|DATE|TIME|TIMESTAMP|TIMESTAMPTZ|DATETIME|JSON|JSONB|BYTEA|BLOB)\b/i, 'type'],
@@ -169,19 +169,19 @@ function registerLanguage(monaco: MonacoApi): void {
       { token: 'identifier', foreground: '1f2a44' },
     ],
     colors: {
-      'editor.background': '#fbfdff',
-      'editor.foreground': '#1f2a44',
-      'editorLineNumber.foreground': '#8a97ad',
-      'editorLineNumber.activeForeground': '#3f51b5',
-      'editor.lineHighlightBackground': '#f0f5ff',
-      'editor.selectionBackground': '#d7e3ff',
-      'editor.inactiveSelectionBackground': '#e6ecf8',
-      'editorCursor.foreground': '#3f51b5',
+      'editor.background': '#ffffff',
+      'editor.foreground': '#18243b',
+      'editorLineNumber.foreground': '#8995a8',
+      'editorLineNumber.activeForeground': '#4058b5',
+      'editor.lineHighlightBackground': '#f3f5fc',
+      'editor.selectionBackground': '#dce4ff',
+      'editor.inactiveSelectionBackground': '#e9edff',
+      'editorCursor.foreground': '#3349a4',
       'editorCursor.background': '#ffffff',
-      'editor.selectionHighlightBackground': '#e6ecf8',
-      'editorGutter.background': '#f6f9ff',
+      'editor.selectionHighlightBackground': '#e9edff',
+      'editorGutter.background': '#f7f8fc',
       'editorWidget.background': '#ffffff',
-      'editorWidget.border': '#d7e1f0',
+      'editorWidget.border': '#e2e7f0',
     },
   });
 }
@@ -193,21 +193,33 @@ function registerLanguage(monaco: MonacoApi): void {
   template: `
     <div class="dsl-editor">
       <div class="editor-toolbar">
-        <mat-icon>description</mat-icon>
-        <span class="editor-title">DSL Document</span>
+        <mat-icon class="editor-file-icon">code</mat-icon>
+        <span class="editor-title">Schema DSL</span>
         <span class="status" [class.has-errors]="errorCount() > 0">
           {{ errorCount() }} error{{ errorCount() === 1 ? '' : 's' }} ·
           {{ warningCount() }} warning{{ warningCount() === 1 ? '' : 's' }}
         </span>
         <span class="spacer"></span>
-        <button mat-icon-button (click)="format()" matTooltip="Format document (Shift+Alt+F)"><mat-icon>format_align_left</mat-icon></button>
-        <button mat-icon-button (click)="find()" matTooltip="Find and replace (Ctrl+F)"><mat-icon>search</mat-icon></button>
-        <button mat-icon-button (click)="validate()" matTooltip="Re-validate document"><mat-icon>check_circle</mat-icon></button>
-        <button mat-icon-button (click)="resetDocument()" matTooltip="Regenerate DSL from the canvas"><mat-icon>restart_alt</mat-icon></button>
+        <button mat-icon-button aria-label="Undo DSL edit" (click)="runAction('undo')" matTooltip="Undo (Ctrl+Z)"><mat-icon>undo</mat-icon></button>
+        <button mat-icon-button aria-label="Redo DSL edit" (click)="runAction('redo')" matTooltip="Redo (Ctrl+Y)"><mat-icon>redo</mat-icon></button>
+        <button mat-icon-button aria-label="Format DSL" (click)="format()" matTooltip="Format document (Shift+Alt+F)"><mat-icon>format_align_left</mat-icon></button>
+        <button mat-icon-button aria-label="Find in DSL" (click)="find()" matTooltip="Find (Ctrl+F)"><mat-icon>search</mat-icon></button>
+        <button mat-icon-button aria-label="Toggle line wrapping" [class.active]="wordWrap()" (click)="toggleWordWrap()" matTooltip="Toggle line wrapping"><mat-icon>wrap_text</mat-icon></button>
+        <button mat-icon-button aria-label="Decrease editor font size" (click)="adjustFontSize(-1)" matTooltip="Decrease font size"><mat-icon>zoom_out</mat-icon></button>
+        <button mat-icon-button aria-label="Increase editor font size" (click)="adjustFontSize(1)" matTooltip="Increase font size"><mat-icon>zoom_in</mat-icon></button>
+        <button mat-icon-button aria-label="Validate DSL" (click)="validate()" matTooltip="Validate and sync to canvas"><mat-icon>check_circle</mat-icon></button>
+        <button mat-icon-button aria-label="Regenerate DSL from canvas" (click)="resetDocument()" matTooltip="Regenerate DSL from canvas"><mat-icon>restart_alt</mat-icon></button>
       </div>
       <div class="editor-body">
         @if (loading()) {
           <div class="loading"><mat-icon>hourglass_top</mat-icon> Loading Monaco editor…</div>
+        }
+        @if (editorError(); as error) {
+          <div class="editor-error" role="alert">
+            <mat-icon>error_outline</mat-icon>
+            <span>{{ error }}</span>
+            <button mat-button (click)="retryInitialization()">Retry</button>
+          </div>
         }
         <div #host class="monaco-host"></div>
       </div>
@@ -223,36 +235,68 @@ function registerLanguage(monaco: MonacoApi): void {
           }
         </div>
       }
+      <div class="editor-statusbar" [class.invalid]="syncState() === 'invalid'">
+        <span class="sync-indicator">
+          <mat-icon>{{ syncState() === 'syncing' ? 'sync' : syncState() === 'invalid' ? 'warning' : syncState() === 'unavailable' ? 'error' : 'check_circle' }}</mat-icon>
+          {{ syncLabel() }}
+        </span>
+        <span class="status-spacer"></span>
+        <span>Ln {{ cursorPosition().line }}, Col {{ cursorPosition().column }}</span>
+        <span class="status-divider"></span>
+        <code class="cursor-word" [title]="cursorWord() || 'No word at cursor'">
+          {{ cursorWord() || '—' }}
+        </code>
+        <span class="status-divider"></span>
+        <span>{{ wordWrap() ? 'Wrap' : 'No wrap' }}</span>
+        <span class="status-divider"></span>
+        <span>ERD DSL</span>
+      </div>
     </div>
   `,
   styles: `
     :host { display: block; width: 100%; height: 100%; min-height: 0; }
-    .dsl-editor { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; background: #fbfdff; color: #1f2a44; }
+    .dsl-editor { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--app-surface); color: var(--app-ink); }
     .editor-toolbar {
-      flex: 0 0 38px;
+      flex: 0 0 42px;
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 3px;
       padding: 0 8px;
-      border-bottom: 1px solid #d7e1f0;
-      background: #ffffff;
+      border-bottom: 1px solid var(--app-border);
+      background: var(--app-surface);
       font-size: 11px;
+      overflow-x: auto;
+      scrollbar-width: thin;
     }
-    .editor-title { font-weight: 700; color: #1a2b4c; text-transform: uppercase; letter-spacing: 0.06em; }
-    .status { color: #66738a; }
-    .status.has-errors { color: #d14343; }
-    .spacer { flex: 1; }
-    .editor-toolbar button { color: #3f51b5; }
-    .editor-body { position: relative; flex: 1 1 auto; min-height: 0; background: #fbfdff; }
+    .editor-file-icon { flex: 0 0 auto; color: var(--app-primary); }
+    .editor-title { flex: 0 0 auto; font-weight: 700; color: var(--app-ink); letter-spacing: 0.02em; }
+    .status { flex: 0 0 auto; margin-left: 4px; color: var(--app-muted); font-size: 10px; white-space: nowrap; }
+    .status.has-errors { color: var(--app-danger); }
+    .spacer { flex: 1 0 4px; }
+    .editor-toolbar button { flex: 0 0 32px; width: 32px; height: 32px; color: var(--app-text); }
+    .editor-toolbar button:hover, .editor-toolbar button.active { color: var(--app-primary); background: var(--app-primary-soft); }
+    .editor-body { position: relative; flex: 1 1 auto; min-height: 0; background: var(--app-surface); }
     .monaco-host { position: absolute; inset: 0; pointer-events: auto; }
-    .loading { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 8px; background: #fbfdff; color: #66738a; pointer-events: none; }
-    .diagnostics { flex: 0 0 auto; max-height: 116px; overflow-y: auto; border-top: 1px solid #d7e1f0; background: #f7faff; }
-    .diagnostic { display: flex; gap: 8px; width: 100%; padding: 5px 10px; border: 0; background: transparent; color: #1f2a44; text-align: left; font-size: 10px; cursor: pointer; }
-    .diagnostic:hover { background: #edf2ff; }
-    .diagnostic.error .line, .diagnostic.error .code { color: #d14343; }
+    .loading { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--app-surface); color: var(--app-muted); pointer-events: none; }
+    .editor-error { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; background: var(--app-surface); color: var(--app-danger); text-align: center; }
+    .editor-error mat-icon { width: 32px; height: 32px; font-size: 32px; }
+    .diagnostics { flex: 0 0 auto; max-height: 116px; overflow-y: auto; border-top: 1px solid var(--app-border); background: var(--app-surface-soft); }
+    .diagnostic { display: flex; gap: 8px; width: 100%; padding: 5px 10px; border: 0; background: transparent; color: var(--app-ink); text-align: left; font-size: 10px; cursor: pointer; }
+    .diagnostic:hover { background: var(--app-primary-soft); }
+    .diagnostic.error .line, .diagnostic.error .code { color: var(--app-danger); }
     .diagnostic .line, .diagnostic .code { color: #b45309; font-weight: 700; }
-    .diagnostic .message { color: #66738a; }
-    .erd-selected-line { background: rgb(63 81 181 / 10%); }
+    .diagnostic .message { color: var(--app-muted); }
+    .editor-statusbar { flex: 0 0 26px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-top: 1px solid var(--app-border); background: var(--app-surface-soft); color: var(--app-muted); font-size: 10px; }
+    .sync-indicator { display: inline-flex; align-items: center; gap: 4px; color: var(--app-success); white-space: nowrap; }
+    .sync-indicator mat-icon { width: 14px; height: 14px; font-size: 14px; }
+    .editor-statusbar.invalid .sync-indicator { color: var(--app-warning); }
+    .status-spacer { flex: 1; }
+    .status-divider { height: 12px; border-left: 1px solid var(--app-border-strong); }
+    .cursor-word { max-width: 120px; overflow: hidden; color: var(--app-primary-strong); font: 600 10px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; text-overflow: ellipsis; white-space: nowrap; }
+    @media (max-width: 520px) {
+      .editor-title, .status { display: none; }
+      .editor-statusbar { gap: 6px; }
+    }
   `,
 })
 export class DslEditor implements OnDestroy {
@@ -267,6 +311,26 @@ export class DslEditor implements OnDestroy {
   readonly warningCount = computed(
     () => this.diagnostics().filter((item) => item.severity === 'warning').length,
   );
+  readonly syncState = signal<'loading' | 'synced' | 'syncing' | 'invalid' | 'unavailable'>('loading');
+  readonly syncLabel = computed(() => {
+    switch (this.syncState()) {
+      case 'loading':
+        return 'Starting editor…';
+      case 'syncing':
+        return 'Syncing to canvas…';
+      case 'invalid':
+        return 'DSL has errors · canvas shows last valid version';
+      case 'unavailable':
+        return 'Editor unavailable';
+      default:
+        return 'Canvas in sync';
+    }
+  });
+  readonly cursorPosition = signal({ line: 1, column: 1 });
+  readonly cursorWord = signal('');
+  readonly wordWrap = signal(true);
+  readonly fontSize = signal(13);
+  readonly editorError = signal<string | null>(null);
 
   private monaco: MonacoApi | null = null;
   private editor: Monaco.editor.IStandaloneCodeEditor | null = null;
@@ -315,6 +379,7 @@ export class DslEditor implements OnDestroy {
     }
     this.lastDocumentId = document.id;
     this.updateMarkers(document);
+    this.syncState.set(this.errorCount() > 0 ? 'invalid' : 'synced');
     const selectionKey = JSON.stringify(selection);
     if (selectionKey !== this.lastSelectionKey) {
       this.lastSelectionKey = selectionKey;
@@ -411,6 +476,26 @@ export class DslEditor implements OnDestroy {
     this.editor?.focus();
   }
 
+  runAction(action: 'undo' | 'redo'): void {
+    void this.editor?.getAction(action)?.run();
+    this.editor?.focus();
+  }
+
+  toggleWordWrap(): void {
+    this.wordWrap.update((enabled) => !enabled);
+    this.editor?.updateOptions({ wordWrap: this.wordWrap() ? 'on' : 'off' });
+    this.editor?.focus();
+  }
+
+  adjustFontSize(delta: number): void {
+    if (!this.editor) {
+      return;
+    }
+    this.fontSize.update((size) => Math.min(22, Math.max(11, size + delta)));
+    this.editor.updateOptions({ fontSize: this.fontSize() });
+    this.editor.focus();
+  }
+
   find(): void {
     void this.editor?.getAction('actions.find')?.run();
   }
@@ -441,6 +526,9 @@ export class DslEditor implements OnDestroy {
   }
 
   private async initialize(): Promise<void> {
+    this.loading.set(true);
+    this.editorError.set(null);
+    this.syncState.set('loading');
     try {
       (globalThis as unknown as { MonacoEnvironment: unknown }).MonacoEnvironment = {
         getWorker: () =>
@@ -468,7 +556,7 @@ export class DslEditor implements OnDestroy {
         theme: 'erd-light',
         automaticLayout: true,
         minimap: { enabled: false },
-        fontSize: 13,
+        fontSize: this.fontSize(),
         lineHeight: 20,
         fontFamily: "'JetBrains Mono', 'Fira Code', Consolas, 'DejaVu Sans Mono', monospace",
         cursorBlinking: 'smooth',
@@ -478,12 +566,16 @@ export class DslEditor implements OnDestroy {
         readOnly: false,
         domReadOnly: false,
         lineNumbers: 'on',
+        glyphMargin: true,
         folding: true,
-        renderLineHighlight: 'line',
+        renderLineHighlight: 'all',
+        occurrencesHighlight: 'singleFile',
+        wordBasedSuggestions: 'currentDocument',
+        matchBrackets: 'always',
         scrollBeyondLastLine: false,
         smoothScrolling: true,
         tabSize: 2,
-        wordWrap: 'on',
+        wordWrap: this.wordWrap() ? 'on' : 'off',
         bracketPairColorization: { enabled: true },
         quickSuggestions: true,
         suggestOnTriggerCharacters: true,
@@ -497,6 +589,7 @@ export class DslEditor implements OnDestroy {
       this.decorations = this.editor.createDecorationsCollection();
       this.lastAcceptedText = initialText;
       this.lastDocumentId = document?.id ?? '';
+      this.updateCursorStatus();
       this.editor.onDidChangeModelContent(() => {
         if (this.applyingFromStore || !this.editor) {
           return;
@@ -506,6 +599,7 @@ export class DslEditor implements OnDestroy {
         }
         const text = this.editor.getValue();
         this.pendingLocalText = text;
+        this.syncState.set('syncing');
         this.changeTimer = window.setTimeout(() => {
           this.changeTimer = null;
           const pending = this.pendingLocalText;
@@ -517,6 +611,7 @@ export class DslEditor implements OnDestroy {
         }, 220);
       });
       this.editor.onDidChangeCursorPosition(() => {
+        this.updateCursorStatus();
         if (this.applyingFromStore || this.applyingCursorSelection || !this.editor || !this.monaco) {
           return;
         }
@@ -536,11 +631,34 @@ export class DslEditor implements OnDestroy {
       if (document) {
         this.updateMarkers(document);
       }
+      this.syncState.set(this.errorCount() > 0 ? 'invalid' : 'synced');
       this.loading.set(false);
     } catch (error) {
       this.loading.set(false);
+      this.syncState.set('unavailable');
+      this.editorError.set(
+        error instanceof Error ? `Could not start the DSL editor: ${error.message}` : 'Could not start the DSL editor.',
+      );
       console.error('Monaco initialization failed', error);
     }
+  }
+
+  retryInitialization(): void {
+    this.editor?.dispose();
+    this.editor = null;
+    this.monaco = null;
+    void this.initialize();
+  }
+
+  private updateCursorStatus(): void {
+    const position = this.editor?.getPosition();
+    if (!position) {
+      return;
+    }
+    this.cursorPosition.set({ line: position.lineNumber, column: position.column });
+    this.cursorWord.set(
+      this.editor?.getModel()?.getWordAtPosition(position)?.word ?? '',
+    );
   }
 
   private updateMarkers(document: DiagramDocumentDto): void {
@@ -563,7 +681,10 @@ export class DslEditor implements OnDestroy {
         startLineNumber: diagnostic.line,
         startColumn: diagnostic.column,
         endLineNumber: diagnostic.line,
-        endColumn: diagnostic.column + 1,
+        endColumn: Math.max(
+            diagnostic.column + 1,
+            model.getLineMaxColumn(diagnostic.line),
+        ),
       })),
     );
   }
@@ -597,6 +718,16 @@ export class DslEditor implements OnDestroy {
     ]);
     this.lastDecoratedLine = line;
     if (!this.editor.hasTextFocus()) {
+      if (this.editor.getPosition()?.lineNumber !== line) {
+        this.lastCursorLine = line;
+        this.applyingCursorSelection = true;
+        try {
+          this.editor.setPosition({ lineNumber: line, column: 1 });
+        } finally {
+          this.applyingCursorSelection = false;
+        }
+        this.updateCursorStatus();
+      }
       this.editor.revealLineInCenterIfOutsideViewport(line);
     }
   }

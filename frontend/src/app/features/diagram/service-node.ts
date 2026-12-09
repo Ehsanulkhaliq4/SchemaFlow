@@ -4,6 +4,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import type { ServiceMeta } from '../../core/api/api.models';
 import { DiagramStore } from '../../state/diagram.store';
+import { databaseIdForService, serviceDatabaseGroups } from './diagram.commands';
 
 /** Angular-rendered X6 node: a collapsible microservice boundary. */
 @Component({
@@ -20,6 +21,7 @@ import { DiagramStore } from '../../state/diagram.store';
       <div class="service-header" (click)="select()">
         <mat-icon class="service-icon" aria-hidden="true">{{ service().icon || 'hub' }}</mat-icon>
         <span class="service-name">{{ service().name }}</span>
+        <span class="database-badge" [matTooltip]="databaseTooltip()">{{ databaseLabel() }}</span>
         <span class="service-count">{{ service().tableIds.length }} tables</span>
         <button mat-icon-button (click)="toggle($event)" [matTooltip]="service().collapsed ? 'Expand group' : 'Collapse group'">
           <mat-icon>{{ service().collapsed ? 'expand_more' : 'expand_less' }}</mat-icon>
@@ -35,13 +37,13 @@ import { DiagramStore } from '../../state/diagram.store';
     .service {
       width: 100%;
       height: 100%;
-      border: 2px dashed color-mix(in srgb, var(--service-color, #60a5fa) 75%, #3f51b5);
+      border: 2px dashed color-mix(in srgb, var(--service-color, #60a5fa) 75%, var(--app-primary));
       border-radius: 14px;
       background: color-mix(in srgb, var(--service-color, #60a5fa) 6%, #ffffff);
-      box-shadow: inset 0 0 0 1px rgb(63 81 181 / 5%);
+      box-shadow: inset 0 0 0 1px rgb(64 88 181 / 5%);
       pointer-events: none;
     }
-    .service.selected { border-style: solid; box-shadow: 0 0 0 2px color-mix(in srgb, var(--service-color) 28%, #3f51b5); }
+    .service.selected { border-style: solid; box-shadow: 0 0 0 2px color-mix(in srgb, var(--service-color) 28%, var(--app-primary)); }
     .service.collapsed { background: color-mix(in srgb, var(--service-color, #60a5fa) 12%, #f3f7ff); }
     .service-header {
       height: 38px;
@@ -49,13 +51,13 @@ import { DiagramStore } from '../../state/diagram.store';
       align-items: center;
       gap: 8px;
       padding: 0 10px;
-      color: #1f2a44;
+      color: var(--app-ink);
       font-size: 12px;
       font-weight: 700;
       letter-spacing: 0.04em;
       pointer-events: auto;
       cursor: pointer;
-      border-bottom: 1px solid color-mix(in srgb, var(--service-color) 35%, #d7e1f0);
+      border-bottom: 1px solid color-mix(in srgb, var(--service-color) 35%, var(--app-border));
       background: color-mix(in srgb, var(--service-color, #60a5fa) 10%, #ffffff);
       border-radius: 12px 12px 0 0;
     }
@@ -71,9 +73,24 @@ import { DiagramStore } from '../../state/diagram.store';
       font-size: 16px;
     }
     .service-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .database-badge {
+      flex: 0 0 auto;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding: 2px 6px;
+      border: 1px solid #b7c3d6;
+      border-radius: 999px;
+      background: #ffffff;
+      color: #48566c;
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 0;
+    }
     .service-count { color: #5f6f89; font-weight: 500; font-size: 10px; }
-    .service-header button { pointer-events: auto; color: #3f51b5; }
-    .collapsed-note { padding: 10px 14px; color: #5f6f89; font-size: 11px; pointer-events: none; }
+    .service-header button { pointer-events: auto; color: var(--app-primary); }
+    .collapsed-note { padding: 10px 14px; color: var(--app-muted); font-size: 11px; pointer-events: none; }
   `,
 })
 export class ServiceNode {
@@ -83,6 +100,30 @@ export class ServiceNode {
 
   select(): void {
     this.store.select({ kind: 'service', id: this.service().id });
+  }
+
+  databaseLabel(): string {
+    const document = this.store.document();
+    if (!document) {
+      return 'Database';
+    }
+    const databaseId = databaseIdForService(document, this.service().id);
+    const group = serviceDatabaseGroups(document).find((item) => item.id === databaseId);
+    return group && group.serviceIds.length > 1
+      ? `Shared DB · ${group.serviceIds.length}`
+      : 'Own DB';
+  }
+
+  databaseTooltip(): string {
+    const document = this.store.document();
+    if (!document) {
+      return 'Database assignment';
+    }
+    const databaseId = databaseIdForService(document, this.service().id);
+    const group = serviceDatabaseGroups(document).find((item) => item.id === databaseId);
+    return group && group.serviceIds.length > 1
+      ? `Shared database: ${group.serviceNames.join(', ')}`
+      : `${this.service().name} has its own database`;
   }
 
   toggle(event: Event): void {

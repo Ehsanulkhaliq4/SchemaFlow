@@ -3,6 +3,7 @@ package io.erdstudio.export;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.erdstudio.diagram.application.dto.CanvasStateDto;
@@ -22,12 +23,15 @@ import io.erdstudio.export.application.dto.ExportValidationResponse;
 import io.erdstudio.export.application.dto.SqlFileDto;
 import io.erdstudio.export.application.model.ExportIssue;
 import io.erdstudio.export.application.model.ExportModel;
+import io.erdstudio.shared.api.ApiException;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 
@@ -136,7 +140,7 @@ class ExportServiceTest {
     }
 
     @Test
-    void excelExportKeepsAllOriginalWorksheetsAndTheirHeaderLayout() throws Exception {
+    void excelExportCreatesServiceWorksheetsWithTheTemplateHeaderLayout() throws Exception {
         ExportRequest request = request(document(), Map.of(
                 USER_SERVICE.toString(), "Ref Entities",
                 AI_SERVICE.toString(), "App Login"));
@@ -147,24 +151,23 @@ class ExportServiceTest {
         try (XSSFWorkbook generated = new XSSFWorkbook(new ByteArrayInputStream(bytes));
              XSSFWorkbook template = new XSSFWorkbook(
                      getClass().getResourceAsStream("/templates/CMS-DB-Design.xlsx"))) {
-            assertEquals(13, generated.getNumberOfSheets());
-            for (String sheetName : io.erdstudio.export.application.ExcelTemplate.SHEET_NAMES) {
-                assertNotNull(generated.getSheet(sheetName), "Missing worksheet " + sheetName);
-            }
-            var appLogin = generated.getSheet("App Login");
-            assertEquals("Requirement Type", appLogin.getRow(0).getCell(2).getStringCellValue());
-            assertEquals("Type", appLogin.getRow(0).getCell(3).getStringCellValue());
+            assertEquals(2, generated.getNumberOfSheets());
+            var userService = generated.getSheet("USER-SERVICE DB");
+            var aiService = generated.getSheet("AI-SERVICE DB");
+            assertNotNull(userService);
+            assertNotNull(aiService);
+            assertEquals("Attributes", userService.getRow(0).getCell(1).getStringCellValue());
+            assertEquals("Type", userService.getRow(0).getCell(2).getStringCellValue());
             assertEquals(io.erdstudio.export.application.ExcelTemplate.SHEET_NAMES.size(),
                     template.getNumberOfSheets());
-            assertEquals(template.getSheet("App Login").getColumnWidth(2),
-                    appLogin.getColumnWidth(2));
-            assertEquals(template.getSheet("App Login").getRow(0).getCell(2).getCellStyle().getFontIndex(),
-                    appLogin.getRow(0).getCell(2).getCellStyle().getFontIndex());
+            assertEquals(template.getSheet("Ref Entities").getColumnWidth(2),
+                    userService.getColumnWidth(2));
+            assertEquals(template.getSheet("Ref Entities").getRow(0).getCell(2).getCellStyle().getFontIndex(),
+                    userService.getRow(0).getCell(2).getCellStyle().getFontIndex());
 
-            var refEntities = generated.getSheet("Ref Entities");
             boolean foundEmail = false;
-            for (int row = 1; row <= refEntities.getLastRowNum(); row++) {
-                var current = refEntities.getRow(row);
+            for (int row = 1; row <= userService.getLastRowNum(); row++) {
+                var current = userService.getRow(row);
                 if (current == null) {
                     continue;
                 }
@@ -180,21 +183,20 @@ class ExportServiceTest {
 
             boolean foundUserForeignKey = false;
             boolean foundNullableTitle = false;
-            for (int row = 1; row <= appLogin.getLastRowNum(); row++) {
-                var current = appLogin.getRow(row);
+            for (int row = 1; row <= aiService.getLastRowNum(); row++) {
+                var current = aiService.getRow(row);
                 if (current == null) {
                     continue;
                 }
                 String attribute = cell(current.getCell(1));
                 if ("user_id".equals(attribute)) {
                     foundUserForeignKey = true;
-                    assertEquals("FK", cell(current.getCell(3)));
-                    assertEquals("conversations", cell(current.getCell(5)));
-                    assertEquals("users", cell(current.getCell(6)));
+                    assertEquals("FK", cell(current.getCell(2)));
+                    assertEquals("users", cell(current.getCell(5)));
                 }
                 if ("title".equals(attribute)) {
                     foundNullableTitle = true;
-                    assertTrue(cell(current.getCell(4)).contains("Nullable"));
+                    assertTrue(cell(current.getCell(3)).contains("Nullable"));
                 }
             }
             assertTrue(foundUserForeignKey);
@@ -203,15 +205,177 @@ class ExportServiceTest {
     }
 
     @Test
-    void previewReportsOriginalAndGeneratedWorksheetStructures() {
+    void previewReportsOneWorksheetForEachService() {
         ExportRequest request = request(document(), Map.of());
         var preview = facade.previewExcel(request);
         assertEquals(io.erdstudio.export.application.ExcelTemplate.TEMPLATE_NAME,
                 preview.templateName());
-        assertTrue(preview.sheets().stream().anyMatch(sheet -> sheet.name().equals("App Login")
-                && sheet.headers().get(2).equals("Requirement Type")));
-        assertTrue(preview.sheets().stream().anyMatch(sheet -> sheet.generated()));
+        assertTrue(preview.sheets().stream().allMatch(sheet ->
+                sheet.headers().contains("Attributes") && sheet.headers().contains("Entity")));
+        assertTrue(preview.sheets().stream().allMatch(sheet -> sheet.generated()));
         assertEquals(3, preview.mappedTables());
+        assertEquals(2, preview.worksheetCount());
+        assertEquals(2, preview.serviceCount());
+        assertEquals(preview.sheets().size(),
+                preview.sheets().stream().map(sheet -> sheet.name()).distinct().count());
+    }
+
+    @Test
+    void generatedWorksheetsUseReferenceLayoutWithoutDuplicatingPreviewEntries() throws Exception {
+        ExportRequest request = request(document(), Map.of(
+                USER_SERVICE.toString(), io.erdstudio.export.application.ExcelTemplate.NEW_SHEET,
+                AI_SERVICE.toString(), io.erdstudio.export.application.ExcelTemplate.NEW_SHEET));
+        var preview = facade.previewExcel(request);
+        var generated = preview.sheets().stream().filter(sheet -> sheet.generated()).toList();
+        assertEquals(2, generated.size());
+        assertEquals(2, generated.stream().map(sheet -> sheet.name()).distinct().count());
+        assertTrue(generated.stream().allMatch(sheet ->
+                sheet.headers().equals(generated.getFirst().headers())));
+
+        byte[] bytes = facade.exportExcel(request);
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes));
+             XSSFWorkbook template = new XSSFWorkbook(
+                     getClass().getResourceAsStream("/templates/CMS-DB-Design.xlsx"))) {
+            var referenceSheet = template.getSheet("Ref Entities");
+            for (var generatedSheet : generated) {
+                var sheet = workbook.getSheet(generatedSheet.name());
+                assertNotNull(sheet, "Missing generated worksheet " + generatedSheet.name());
+                assertEquals("Attributes", sheet.getRow(0).getCell(1).getStringCellValue());
+                assertEquals(referenceSheet.getColumnWidth(1), sheet.getColumnWidth(1));
+                assertEquals(
+                        referenceSheet.getRow(1).getCell(1).getCellStyle().getIndex(),
+                        sheet.getRow(1).getCell(1).getCellStyle().getIndex());
+            }
+        }
+    }
+
+    @Test
+    void uploadedTemplateDetectsHeaderBelowTitleAndReportsUnmappedColumns() throws Exception {
+        byte[] templateBytes;
+        try (XSSFWorkbook template = new XSSFWorkbook();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            var sheet = template.createSheet("Custom Layout");
+            sheet.createRow(0).createCell(0).setCellValue("Custom database design");
+            var header = sheet.createRow(2);
+            List<String> headers = List.of(
+                    "S.No", "Attributes", "Data Type", "Constraints", "Entity",
+                    "Ref Entity", "Value/Remarks", "Requirement Type", "Custom");
+            for (int index = 0; index < headers.size(); index++) {
+                header.createCell(index).setCellValue(headers.get(index));
+            }
+            template.write(output);
+            templateBytes = output.toByteArray();
+        }
+
+        ExportRequest request = request(document(), Map.of());
+        var preview = facade.previewExcel(request, templateBytes, "custom.xlsx");
+        assertEquals("custom.xlsx", preview.templateName());
+        assertEquals(2, preview.worksheetCount());
+        assertTrue(preview.issues().stream()
+                .anyMatch(issue -> issue.code().equals("UNMAPPED_TEMPLATE_HEADERS")));
+
+        byte[] generated = facade.exportExcel(request, templateBytes);
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(generated))) {
+            var userSheet = workbook.getSheet("USER-SERVICE DB");
+            assertNotNull(userSheet);
+            assertEquals("Attributes", cell(userSheet.getRow(2).getCell(1)));
+            assertEquals("Custom database design", cell(userSheet.getRow(0).getCell(0)));
+            assertNotNull(userSheet.getRow(3));
+            assertEquals("", cell(userSheet.getRow(3).getCell(8)));
+        }
+    }
+
+    @Test
+    void uploadedDictionaryTemplateMapsTableAndColumnTypeSeparately() throws Exception {
+        byte[] templateBytes;
+        List<String> headers = List.of(
+                "Domain", "Group", "Sub Group", "Type", "Table Name", "Column Name",
+                "Data Type", "Keys", "Constraint", "Foreign / Attribute Table Name",
+                "Foreign Column Name", "Sample Values");
+        try (XSSFWorkbook template = new XSSFWorkbook();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            var sheet = template.createSheet("CONFIG TABLES (CT)");
+            var header = sheet.createRow(0);
+            for (int index = 0; index < headers.size(); index++) {
+                header.createCell(index).setCellValue(headers.get(index));
+            }
+            template.write(output);
+            templateBytes = output.toByteArray();
+        }
+
+        ExportRequest request = request(document(), Map.of());
+        var preview = facade.previewExcel(request, templateBytes, "CMS_DB_DESIGN_Jul_9.xlsx");
+        assertEquals(2, preview.worksheetCount());
+        assertTrue(preview.issues().stream()
+                .noneMatch(issue -> issue.code().equals("UNMAPPED_TEMPLATE_HEADERS")));
+
+        byte[] generated = facade.exportExcel(request, templateBytes);
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(generated))) {
+            var aiSheet = workbook.getSheet("AI-SERVICE DB");
+            boolean foundUserId = false;
+            for (int row = 1; row <= aiSheet.getLastRowNum(); row++) {
+                var current = aiSheet.getRow(row);
+                if (current != null && "user_id".equals(cell(current.getCell(5)))) {
+                    foundUserId = true;
+                    assertEquals("BIGINT", cell(current.getCell(6)));
+                    assertEquals("FK", cell(current.getCell(7)));
+                    assertEquals("users", cell(current.getCell(9)));
+                    assertEquals("id", cell(current.getCell(10)));
+                }
+            }
+            assertTrue(foundUserId);
+        }
+    }
+
+    @Test
+    void sanitizedServicesAndUnassignedTablesGetUniqueWorksheets() {
+        DiagramDocumentDto original = document();
+        Map<String, Object> tableMeta = Map.of(USERS.toString(),
+                Map.of("serviceId", USER_SERVICE.toString()));
+        CanvasStateDto canvas = canvas(
+                List.of(service(USER_SERVICE, "Bad/Service?")),
+                tableMeta, Map.of(), original.tables());
+        DiagramDocumentDto mixed = new DiagramDocumentDto(
+                original.id(), original.projectId(), original.name(), original.description(),
+                original.databaseType(), original.revision(), canvas,
+                original.tables(), original.relationships());
+
+        var preview = facade.previewExcel(request(mixed, Map.of()));
+        assertTrue(preview.sheets().stream().anyMatch(sheet -> sheet.name().equals("Bad-Service-")));
+        assertTrue(preview.sheets().stream().anyMatch(sheet -> sheet.name().equals("Unassigned")));
+        assertEquals(1, preview.serviceCount());
+        assertEquals(2, preview.unassignedTableCount());
+        assertTrue(preview.issues().stream()
+                .anyMatch(issue -> issue.code().equals("SHEET_NAME_SANITIZED")));
+    }
+
+    @Test
+    void excelExportRejectsTablesWithoutColumnsInsteadOfSilentlySkippingThem() {
+        TableDto emptyTable = table(USERS, "empty_table", USER_SERVICE, List.of());
+        Map<String, Object> tableMeta = Map.of(USERS.toString(),
+                Map.of("serviceId", USER_SERVICE.toString()));
+        CanvasStateDto canvas = canvas(
+                List.of(service(USER_SERVICE, "USER-SERVICE DB")),
+                tableMeta, Map.of(), List.of(emptyTable));
+        DiagramDocumentDto empty = new DiagramDocumentDto(
+                id("9100"), id("9101"), "Empty Table", null, "POSTGRESQL", 1,
+                canvas, List.of(emptyTable), List.of());
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> facade.previewExcel(request(empty, Map.of())));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, exception.status());
+        assertTrue(exception.getMessage().contains("empty_table"));
+        assertTrue(exception.getMessage().contains("no columns"));
+    }
+
+    @Test
+    void invalidUploadedWorkbookReturnsAClientError() {
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> facade.previewExcel(request(document(), Map.of()), new byte[] {1, 2}, "bad.xlsx"));
+        assertEquals(HttpStatus.BAD_REQUEST, exception.status());
+        assertEquals("INVALID_EXCEL_TEMPLATE", exception.code());
     }
 
     @Test
@@ -239,7 +403,7 @@ class ExportServiceTest {
         byte[] bytes = excel.generate(scoped(request), new ArrayList<>());
 
         try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
-            var sheet = workbook.getSheet("Ref Entities");
+            var sheet = workbook.getSheet("USER-SERVICE DB");
             Map<String, Double> serialByEntity = new LinkedHashMap<>();
             for (int row = 1; row <= sheet.getLastRowNum(); row++) {
                 var current = sheet.getRow(row);
@@ -272,8 +436,10 @@ class ExportServiceTest {
         ExportModel model = factory.build(mapped,
                 new ExportRequest(mapped, List.of(), List.of(), Map.of(), null), issues);
 
-        assertEquals("Ref Entities", model.services().getFirst().sheetName());
-        assertTrue(issues.stream().noneMatch(issue -> issue.code().equals("SHEET_CREATED")));
+        assertEquals("USER-SERVICE DB", model.services().getFirst().sheetName());
+        assertTrue(issues.stream().noneMatch(issue ->
+                issue.code().equals("SHEET_NAME_SANITIZED")
+                        || issue.code().equals("SHEET_NAME_COLLISION")));
         assertTrue(issues.stream()
                 .noneMatch(issue -> issue.code().equals("TABLE_METADATA")
                         && issue.message().contains("metadata")));

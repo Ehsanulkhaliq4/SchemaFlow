@@ -210,6 +210,7 @@ export class Workspace implements OnInit {
       data: { document, mode },
       width: '1100px',
       maxWidth: '96vw',
+      panelClass: 'export-dialog-panel',
     });
   }
 

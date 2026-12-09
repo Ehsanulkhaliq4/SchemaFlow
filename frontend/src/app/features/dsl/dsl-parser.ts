@@ -411,8 +411,10 @@ function defaultPositions(tables: TableDraft[], services: ServiceDraft[]): void 
     if (!first) {
       service.x = 60 + serviceIndex * 980;
       service.y = 90;
-      service.width = 960;
-      service.height = 220;
+      if (service.autoSize !== false) {
+        service.width = 960;
+        service.height = 220;
+      }
       return;
     }
     const minX = Math.min(...group.map((table) => table.x));
@@ -421,8 +423,10 @@ function defaultPositions(tables: TableDraft[], services: ServiceDraft[]): void 
     const maxY = Math.max(...group.map((table) => table.y + tableHeight(table)));
     service.x = minX - 40;
     service.y = minY - 90;
-    service.width = maxX - minX + 80;
-    service.height = maxY - minY + 120;
+    if (service.autoSize !== false) {
+      service.width = maxX - minX + 80;
+      service.height = maxY - minY + 120;
+    }
   });
   tables
     .filter((table) => !table.serviceId)
@@ -546,10 +550,14 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
         icon: serviceHeader.metadata['icon'] ?? previousService?.icon ?? null,
         x: previousService?.x ?? 0,
         y: previousService?.y ?? 0,
-        width: previousService?.width ?? 960,
-        height: previousService?.height ?? 320,
+          width: Number(serviceHeader.metadata['width']) || previousService?.width || 960,
+          height: Number(serviceHeader.metadata['height']) || previousService?.height || 320,
         collapsed:
           serviceHeader.metadata['collapsed'] === 'true' || previousService?.collapsed === true,
+          databaseId: serviceHeader.metadata['databaseid'] ?? previousService?.databaseId,
+          autoSize: serviceHeader.metadata['autosize'] === undefined
+            ? previousService?.autoSize ?? true
+            : serviceHeader.metadata['autosize'] !== 'false',
         metadata: { ...previousService?.metadata, ...serviceHeader.metadata },
         tableIds: [],
       };
@@ -864,7 +872,11 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
       sourceServiceId,
       targetServiceId,
       warning,
-      metadata: pending.metadata,
+      routeVertices: base?.canvas.relationshipMeta?.[relationshipId]?.routeVertices,
+      metadata: {
+        ...base?.canvas.relationshipMeta?.[relationshipId]?.metadata,
+        ...pending.metadata,
+      },
     };
     sourceMap.relationships[relationshipId] = { line: pending.position.line, column: 1 };
   }
@@ -1142,6 +1154,11 @@ export function serializeServiceHeaderLine(document: DiagramDocumentDto, service
   }
   const metadata = { ...service.metadata };
   delete metadata['collapsed'];
+  if (service.databaseId) {
+    metadata['databaseid'] = service.databaseId;
+  } else {
+    delete metadata['databaseid'];
+  }
   // Keep colour/icon/width even when the service also carries schemaless
   // metadata; dropping them here silently changed the diagram on reparse.
   if (metadata['color'] === undefined) {
@@ -1150,8 +1167,16 @@ export function serializeServiceHeaderLine(document: DiagramDocumentDto, service
   if (metadata['icon'] === undefined && service.icon) {
     metadata['icon'] = service.icon;
   }
-  if (metadata['width'] === undefined && service.width) {
+  if (service.width) {
     metadata['width'] = String(service.width);
+  }
+  if (service.height) {
+    metadata['height'] = String(service.height);
+  }
+  if (service.autoSize === false) {
+    metadata['autosize'] = 'false';
+  } else {
+    delete metadata['autosize'];
   }
   return `service ${service.name}${metadataText(metadata)} {`;
 }

@@ -12,7 +12,14 @@ import {
   ViewContainerRef,
 } from '@angular/core';
 import { DagreLayout } from '@antv/layout';
-import { Export as X6Export, Graph, MiniMap, type Edge as X6Edge, type Node as X6Node } from '@antv/x6';
+import {
+  Export as X6Export,
+  Graph,
+  MiniMap,
+  Transform,
+  type Edge as X6Edge,
+  type Node as X6Node,
+} from '@antv/x6';
 import { register } from '@antv/x6-angular-shape';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
@@ -30,8 +37,13 @@ import type {
 } from '../../core/api/api.models';
 import { DiagramStore, type DiagramSelection } from '../../state/diagram.store';
 import { UiStore } from '../../state/ui.store';
-import { newRelationship, servicesOf, setLayout } from './diagram.commands';
-import { canvasInteractions } from './diagram-interactions';
+import {
+  databaseIdForTable,
+  newRelationship,
+  servicesOf,
+  setLayout,
+} from './diagram.commands';
+import { canvasInteractions, normalizePortConnection } from './diagram-interactions';
 import { nextCanvasZoom } from './diagram-zoom';
 import { NameDialog, type NameDialogData, type NameDialogResult } from './name-dialog';
 import { parseDsl, serializeDsl } from '../dsl/dsl-parser';
@@ -41,7 +53,6 @@ import {
   portSignature,
   relationshipColor,
   relationshipEdgeSpecs,
-  relationshipIdsForMovedTables,
   relationshipLabel,
   type RelationshipEdgeSpec,
   type RelationshipVisibility,
@@ -73,10 +84,6 @@ function portItems(table: TableDto): PortItem[] {
       { id: `in-${column.id}`, group: 'in', args: { x: 0, y } },
     ];
   });
-}
-
-function columnFromPort(portId: string | null | undefined, prefix: string): string | null {
-  return portId?.startsWith(prefix) ? portId.slice(prefix.length) : null;
 }
 
 const PORT_GROUPS = {
@@ -154,6 +161,11 @@ function matches(table: TableDto, query: string): boolean {
       <button mat-button [matMenuTriggerFor]="layoutMenu" [disabled]="!store.hasDocument()">
         <mat-icon>account_tree</mat-icon> Layout
       </button>
+      <button mat-icon-button (click)="toggleFullscreen()"
+              [matTooltip]="fullscreen ? 'Exit full screen' : 'Expand canvas to full screen'"
+              [attr.aria-label]="fullscreen ? 'Exit full screen' : 'Expand canvas to full screen'">
+        <mat-icon>{{ fullscreen ? 'fullscreen_exit' : 'fullscreen' }}</mat-icon>
+      </button>
       <button mat-icon-button (click)="ui.toggleRightSidebar()"
               [matTooltip]="ui.rightSidebarOpen() ? 'Hide properties panel to expand canvas' : 'Show properties panel'"
               [attr.aria-label]="ui.rightSidebarOpen() ? 'Hide properties panel' : 'Show properties panel'">
@@ -167,7 +179,6 @@ function matches(table: TableDto, query: string): boolean {
       <button mat-menu-item (click)="compactLayout()"><mat-icon>grid_view</mat-icon> Compact layout</button>
       <button mat-menu-item (click)="resetLayout()"><mat-icon>restart_alt</mat-icon> Reset layout</button>
     </mat-menu>
-
     <div
       #host
       class="x6-host"
@@ -177,7 +188,7 @@ function matches(table: TableDto, query: string): boolean {
     ></div>
 
     <div class="floating-toolbar" role="toolbar" aria-label="Canvas tools">
-      <button mat-icon-button (click)="selectMode()" matTooltip="Select (V)" [class.active]="!panMode && !connectMode">
+      <button mat-icon-button (click)="selectMode()" matTooltip="Select a relationship, add a route handle, then drag it (V)" [class.active]="!panMode && !connectMode">
         <mat-icon>near_me</mat-icon>
       </button>
       <button mat-icon-button (click)="togglePanMode()" matTooltip="Move / pan canvas (H)" [class.active]="panMode">
@@ -188,7 +199,8 @@ function matches(table: TableDto, query: string): boolean {
         <mat-icon>table_chart</mat-icon>
       </button>
       <button mat-icon-button (click)="toggleConnectMode()" [disabled]="!store.hasDocument()"
-              [class.active]="connectMode" matTooltip="Add relationship — drag between column ports">
+              [class.active]="connectMode" [attr.aria-pressed]="connectMode"
+              [matTooltip]="connectMode ? 'Cancel relationship — Esc' : 'Add relationship — drag between column ports'">
         <mat-icon>link</mat-icon>
       </button>
       <button mat-icon-button (click)="addAnnotation()" [disabled]="!store.hasDocument()" matTooltip="Add text annotation">
@@ -206,6 +218,14 @@ function matches(table: TableDto, query: string): boolean {
       </button>
     </div>
 
+    @if (connectMode) {
+      <div class="connect-hint" role="status">
+        Drag between a blue and an orange column port. Press Esc to cancel.
+      </div>
+    }
+    @if (fullscreenError) {
+      <div class="fullscreen-error" role="alert">{{ fullscreenError }}</div>
+    }
     <div #minimap class="minimap" [class.hidden]="!ui.showMinimap()"></div>
     <div #contextAnchor class="context-anchor" [style.left.px]="contextX" [style.top.px]="contextY"></div>
     <mat-menu #contextMenu="matMenu">
@@ -231,7 +251,7 @@ function matches(table: TableDto, query: string): boolean {
       position: relative;
       overflow: hidden;
       background: transparent;
-      color: #1f2a44;
+      color: var(--app-ink);
       font-family: 'Inter', 'Segoe UI', sans-serif;
     }
     .canvas-topbar {
@@ -240,34 +260,32 @@ function matches(table: TableDto, query: string): boolean {
       align-items: center;
       gap: 4px;
       padding: 0 14px;
-      border-bottom: 1px solid rgba(63, 81, 181, 0.1);
-      background: linear-gradient(180deg, rgba(255,255,255,0.92), rgba(248,250,255,0.86));
-      backdrop-filter: blur(10px) saturate(130%);
-      -webkit-backdrop-filter: blur(10px) saturate(130%);
+      border-bottom: 1px solid var(--app-border);
+      background: var(--app-surface);
       font-size: 12px;
       z-index: 3;
-      box-shadow: 0 1px 0 rgba(255,255,255,0.9) inset;
+      box-shadow: 0 2px 8px rgba(24, 39, 75, 0.04);
     }
     .canvas-name {
       font-weight: 750;
-      color: #1a2b4c;
+      color: var(--app-ink);
       letter-spacing: 0.01em;
       padding: 4px 10px;
       border-radius: 8px;
-      background: rgba(63, 81, 181, 0.05);
-      border: 1px solid rgba(63, 81, 181, 0.08);
+      background: var(--app-primary-soft);
+      border: 1px solid rgba(64, 88, 181, 0.12);
     }
     .spacer { flex: 1; }
     .zoom-percent {
       min-width: 48px;
       text-align: center;
-      color: #5f6f89;
+      color: var(--app-muted);
       font-size: 11px;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
     }
     .canvas-topbar button {
-      color: #4f63c7;
+      color: var(--app-primary);
       font-size: 11px;
       font-weight: 600;
       min-width: 0;
@@ -275,19 +293,19 @@ function matches(table: TableDto, query: string): boolean {
       border-radius: 8px;
       transition: all 150ms ease;
     }
-    .canvas-topbar button:hover { background: rgba(63, 81, 181, 0.08); }
+    .canvas-topbar button:hover { background: var(--app-primary-soft); }
     .x6-host {
       flex: 1 1 auto;
       width: 100%;
       min-width: 0;
       min-height: 0;
       overflow: hidden;
-      background-color: #f7faff;
+      background-color: #f7f8fc;
       background-image:
-        radial-gradient(circle at 1px 1px, rgba(63, 81, 181, 0.16) 1px, transparent 1px);
+        radial-gradient(circle at 1px 1px, rgba(64, 88, 181, 0.14) 1px, transparent 1px);
       background-size: 24px 24px;
     }
-    .x6-host.no-grid { background-image: none; background-color: #f8faff; }
+    .x6-host.no-grid { background-image: none; background-color: #f7f8fc; }
     .floating-toolbar {
       position: absolute;
       top: 58px;
@@ -297,24 +315,43 @@ function matches(table: TableDto, query: string): boolean {
       flex-direction: column;
       gap: 2px;
       padding: 6px;
-      border: 1px solid rgba(255, 255, 255, 0.9);
+      border: 1px solid var(--app-border);
       border-radius: 14px;
-      background: rgba(255, 255, 255, 0.78);
-      backdrop-filter: blur(16px) saturate(150%);
-      -webkit-backdrop-filter: blur(16px) saturate(150%);
-      box-shadow:
-        0 12px 30px rgba(31, 45, 78, 0.14),
-        0 2px 6px rgba(31, 45, 78, 0.06),
-        inset 0 1px 0 rgba(255,255,255,0.95);
+      background: var(--app-surface);
+      box-shadow: 0 12px 30px rgba(24, 39, 75, 0.12), 0 2px 6px rgba(24, 39, 75, 0.05);
     }
-    .floating-toolbar button { color: #66738a; border-radius: 10px; transition: all 150ms ease; }
-    .floating-toolbar button:hover { color: #3f51b5; background: rgba(63, 81, 181, 0.06); }
+    .floating-toolbar button { color: var(--app-muted); border-radius: 10px; transition: all 150ms ease; }
+    .floating-toolbar button:hover { color: var(--app-primary); background: var(--app-primary-soft); }
     .floating-toolbar button.active {
-      color: #3f51b5;
-      background: rgba(63, 81, 181, 0.12);
-      box-shadow: inset 0 0 0 1px rgba(63, 81, 181, 0.16);
+      color: var(--app-primary);
+      background: var(--app-primary-soft);
+      box-shadow: inset 0 0 0 1px rgba(64, 88, 181, 0.16);
     }
-    .floating-toolbar mat-divider { border-top-color: rgba(63, 81, 181, 0.12); margin: 4px 6px; }
+    .floating-toolbar mat-divider { border-top-color: var(--app-border); margin: 4px 6px; }
+    .connect-hint {
+      position: absolute;
+      top: 58px;
+      left: 62px;
+      z-index: 4;
+      padding: 8px 12px;
+      border: 1px solid rgba(64, 88, 181, 0.18);
+      border-radius: 10px;
+      background: var(--app-surface);
+      color: var(--app-text);
+      font-size: 11px;
+      box-shadow: 0 6px 16px rgba(24, 39, 75, 0.1);
+    }
+    .fullscreen-error {
+      position: absolute;
+      top: 52px;
+      right: 12px;
+      z-index: 5;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: #fff1f2;
+      color: var(--app-danger);
+      font-size: 11px;
+    }
     .minimap {
       position: absolute;
       right: 14px;
@@ -322,17 +359,15 @@ function matches(table: TableDto, query: string): boolean {
       z-index: 4;
       width: 190px;
       height: 120px;
-      border: 1px solid rgba(255, 255, 255, 0.9);
+      border: 1px solid var(--app-border);
       border-radius: 12px;
       overflow: hidden;
-      background: rgba(255, 255, 255, 0.9);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      box-shadow: 0 12px 28px rgba(31, 45, 78, 0.14);
+      background: var(--app-surface);
+      box-shadow: 0 12px 28px rgba(24, 39, 75, 0.12);
     }
     .minimap.hidden { display: none; }
     .context-anchor { position: absolute; width: 1px; height: 1px; pointer-events: none; }
-    .x6-host.connecting ::ng-deep .magnet circle { stroke: #3f51b5; r: 7; filter: drop-shadow(0 0 4px rgba(63,81,181,0.5)); }
+    .x6-host.connecting ::ng-deep .magnet circle { stroke: var(--app-primary); r: 7; filter: drop-shadow(0 0 4px rgba(64,88,181,0.5)); }
   `,
 })
 export class DiagramCanvas implements OnDestroy {
@@ -353,16 +388,17 @@ export class DiagramCanvas implements OnDestroy {
   private suppressGraphEvents = false;
   private nodeDragInProgress = false;
   private nodeMovedDuringDrag = false;
+  private draggedNodeId: string | null = null;
   private lastStructureSignature = '';
   private lastPositionsSignature = '';
   private lastEdgeSignature = '';
   private lastNodeDataSignature = '';
-  private readonly lastTablePositions = new Map<string, { x: number; y: number }>();
-  private readonly lastPortSignatures = new Map<string, string>();
+  private lastPortSignatures = new Map<string, string>();
   private lastHighlightKey = '';
   private lastDocumentId = '';
   private tempEdgeSequence = 0;
   private readonly tempEdgeIds = new Set<string>();
+  private viewCleanupScheduled = false;
   private readonly hovered = signal<string | null>(null);
   private readonly contextSelection = signal<DiagramSelection | null>(null);
 
@@ -371,6 +407,8 @@ export class DiagramCanvas implements OnDestroy {
   zoomPercent = 100;
   contextX = 0;
   contextY = 0;
+  fullscreen = false;
+  fullscreenError: string | null = null;
 
   private readonly sync = effect(() => {
     const document = this.store.document();
@@ -445,6 +483,12 @@ export class DiagramCanvas implements OnDestroy {
     }
   }
 
+  @HostListener('document:fullscreenchange')
+  onFullscreenChange(): void {
+    this.fullscreen = document.fullscreenElement === this.canvasArea();
+    this.resizeGraph();
+  }
+
   @HostListener('document:erd-column-context', ['$event'])
   onColumnContext(event: Event): void {
     const detail = (event as CustomEvent<{
@@ -504,6 +548,28 @@ export class DiagramCanvas implements OnDestroy {
     this.panMode = false;
     this.cleanupTempEdges();
     this.togglePanning();
+  }
+
+  async toggleFullscreen(): Promise<void> {
+    const area = this.canvasArea();
+    if (!area) {
+      this.fullscreenError = 'Could not find the canvas to expand.';
+      return;
+    }
+    this.fullscreenError = null;
+    try {
+      if (document.fullscreenElement === area) {
+        await document.exitFullscreen();
+      } else {
+        await area.requestFullscreen();
+      }
+    } catch {
+      this.fullscreenError = 'Full-screen mode is unavailable in this browser.';
+    }
+  }
+
+  private canvasArea(): HTMLElement | null {
+    return this.host.nativeElement.closest('.canvas-area');
   }
 
   private togglePanning(): void {
@@ -811,16 +877,11 @@ export class DiagramCanvas implements OnDestroy {
         connector: { name: 'rounded', args: { radius: 8 } },
         validateConnection: (args) => this.validateConnection(args),
         validateEdge: ({ edge }: { edge: X6Edge }) => {
-          const sourceTableId = edge.getSourceCellId();
-          const targetTableId = edge.getTargetCellId();
-          const sourceColumnId = columnFromPort(edge.getSourcePortId(), 'out-');
-          const targetColumnId = columnFromPort(edge.getTargetPortId(), 'in-');
-          return (
-            !!sourceTableId &&
-            !!targetTableId &&
-            sourceTableId !== targetTableId &&
-            !!sourceColumnId &&
-            !!targetColumnId
+          return !!normalizePortConnection(
+            edge.getSourceCellId(),
+            edge.getSourcePortId(),
+            edge.getTargetCellId(),
+            edge.getTargetPortId(),
           );
         },
         createEdge: (args): X6Edge => {
@@ -841,6 +902,15 @@ export class DiagramCanvas implements OnDestroy {
     });
     this.graph = graph;
     graph.use(new X6Export());
+    graph.use(new Transform({
+      resizing: {
+        enabled: (node) => !!node.getData<{ serviceId?: string }>()?.serviceId,
+        minWidth: 320,
+        minHeight: 140,
+        maxWidth: 2400,
+        maxHeight: 1800,
+      },
+    }));
     graph.disablePanning();
 
     if (this.minimapHost?.nativeElement) {
@@ -857,9 +927,6 @@ export class DiagramCanvas implements OnDestroy {
       if (this.suppressGraphEvents) {
         return;
       }
-      if (this.nodeDragInProgress) {
-        this.nodeMovedDuringDrag = true;
-      }
       const data = node.getData<{ serviceId?: string; annotationId?: string }>();
       const position = node.position();
       const x = Math.round(position.x / 10) * 10;
@@ -872,6 +939,27 @@ export class DiagramCanvas implements OnDestroy {
       } else if (!data.annotationId) {
         this.store.moveTable(node.id, x, y);
       }
+      this.draggedNodeId = null;
+      this.nodeDragInProgress = false;
+      this.nodeMovedDuringDrag = false;
+    });
+    graph.on('node:resized', ({ node }: { node: X6Node }) => {
+      if (this.suppressGraphEvents) {
+        return;
+      }
+      const serviceId = node.getData<{ serviceId?: string }>()?.serviceId;
+      if (!serviceId) {
+        return;
+      }
+      const position = node.position();
+      const size = node.size();
+      this.store.updateServiceGroup(serviceId, {
+        x: Math.round(position.x),
+        y: Math.round(position.y),
+        width: Math.round(size.width),
+        height: Math.round(size.height),
+        autoSize: false,
+      });
     });
     graph.on('node:click', ({ node, e }: { node: X6Node; e: MouseEvent }) => {
       this.blurActiveField();
@@ -896,6 +984,9 @@ export class DiagramCanvas implements OnDestroy {
     graph.on('edge:click', ({ edge }: { edge: X6Edge }) => {
       this.blurActiveField();
       this.store.select({ kind: 'relationship', id: edge.id });
+      this.ui.openRightSidebar();
+      graph.getEdges().forEach((item) => item.removeTools());
+      edge.addTools({ name: 'vertices' });
     });
     graph.on('edge:dblclick', ({ edge }: { edge: X6Edge }) => {
       this.store.focus({ kind: 'relationship', id: edge.id });
@@ -924,6 +1015,7 @@ export class DiagramCanvas implements OnDestroy {
       e.preventDefault();
       this.contextSelection.set({ kind: 'relationship', id: edge.id });
       this.store.select({ kind: 'relationship', id: edge.id });
+      this.ui.openRightSidebar();
       this.openContextMenu(e);
     });
     graph.on('blank:contextmenu', ({ e }: { e: MouseEvent }) => {
@@ -945,13 +1037,28 @@ export class DiagramCanvas implements OnDestroy {
         }
       });
     };
-    graph.on('node:mousedown', () => {
+    graph.on('node:mousedown', ({ node }: { node: X6Node }) => {
       this.nodeDragInProgress = true;
       this.nodeMovedDuringDrag = false;
+      this.draggedNodeId = node.id;
     });
-    graph.on('blank:mouseup', cleanupAfterDrag);
+    // X6 emits `node:moving` continuously while dragging and `node:moved` only
+    // after the pointer is released. Track the gesture from `node:moving` so the
+    // drag-end cleanup is not skipped.
+    graph.on('node:moving', ({ node }: { node: X6Node }) => {
+      if (this.nodeDragInProgress && node.id === this.draggedNodeId) {
+        this.nodeMovedDuringDrag = true;
+      }
+    });
+    graph.on('blank:mouseup', () => {
+      this.finishNodeDrag(graph);
+      cleanupAfterDrag();
+    });
     graph.on('node:mouseup', () => this.finishNodeDrag(graph));
-    graph.on('edge:mouseup', cleanupAfterDrag);
+    graph.on('edge:mouseup', ({ edge }: { edge: X6Edge }) => {
+      this.store.updateRelationshipRoute(edge.id, edge.getVertices());
+      cleanupAfterDrag();
+    });
     graph.on('edge:removed', ({ edge }: { edge: X6Edge }) => {
       this.tempEdgeIds.delete(edge.id);
     });
@@ -1031,22 +1138,34 @@ export class DiagramCanvas implements OnDestroy {
     if (!document || !args.sourceCell || !args.targetCell || args.sourceCell.id === args.targetCell.id) {
       return false;
     }
-    const sourceColumnId = columnFromPort(args.sourcePort, 'out-');
-    const targetColumnId = columnFromPort(args.targetPort, 'in-');
-    if (!sourceColumnId || !targetColumnId) {
+    const connection = normalizePortConnection(
+      args.sourceCell.id,
+      args.sourcePort,
+      args.targetCell.id,
+      args.targetPort,
+    );
+    if (!connection) {
       return false;
     }
-    const source = document.tables.find((table) => table.id === args.sourceCell?.id);
-    const target = document.tables.find((table) => table.id === args.targetCell?.id);
+    const source = document.tables.find((table) => table.id === connection.sourceTableId);
+    const target = document.tables.find((table) => table.id === connection.targetTableId);
     if (
       !source ||
       !target ||
-      !source.columns.some((column) => column.id === sourceColumnId) ||
-      !target.columns.some((column) => column.id === targetColumnId)
+      !source.columns.some((column) => column.id === connection.sourceColumnId) ||
+      !target.columns.some((column) => column.id === connection.targetColumnId)
     ) {
       return false;
     }
-    return !isDuplicateConnection(document, source.id, sourceColumnId, target.id, targetColumnId);
+    const kind = this.relationshipKindForConnection(document, connection);
+    return !isDuplicateConnection(
+      document,
+      connection.sourceTableId,
+      connection.sourceColumnId,
+      connection.targetTableId,
+      connection.targetColumnId,
+      kind,
+    );
   }
 
   private onEdgeConnected({ edge, isNew }: { edge: X6Edge; isNew: boolean }): void {
@@ -1055,25 +1174,30 @@ export class DiagramCanvas implements OnDestroy {
     if (!graph || !document) {
       return;
     }
-    const sourceTableId = edge.getSourceCellId();
-    const targetTableId = edge.getTargetCellId();
-    const sourceColumnId = columnFromPort(edge.getSourcePortId(), 'out-');
-    const targetColumnId = columnFromPort(edge.getTargetPortId(), 'in-');
-    const valid =
-      !!sourceTableId &&
-      !!targetTableId &&
-      sourceTableId !== targetTableId &&
-      !!sourceColumnId &&
-      !!targetColumnId;
+    const connection = normalizePortConnection(
+      edge.getSourceCellId(),
+      edge.getSourcePortId(),
+      edge.getTargetCellId(),
+      edge.getTargetPortId(),
+    );
 
     // A new edge only exists while the user is drawing a connection. Never
     // treat a reconnected canonical edge as a second relationship.
     if (this.tempEdgeIds.has(edge.id)) {
       this.tempEdgeIds.delete(edge.id);
       edge.remove();
-      if (valid && isNew) {
+      if (connection && isNew) {
+        const kind = this.relationshipKindForConnection(document, connection);
+        const topologyManaged = kind === 'APPLICATION';
         this.store.addRelationship(
-          newRelationship(sourceTableId!, sourceColumnId!, targetTableId!, targetColumnId!),
+          newRelationship(
+            connection.sourceTableId,
+            connection.sourceColumnId,
+            connection.targetTableId,
+            connection.targetColumnId,
+            kind,
+          ),
+          topologyManaged,
         );
       }
       return;
@@ -1085,13 +1209,13 @@ export class DiagramCanvas implements OnDestroy {
       return;
     }
     if (
-      !valid ||
+      !connection ||
       isDuplicateConnection(
         document,
-        sourceTableId!,
-        sourceColumnId!,
-        targetTableId!,
-        targetColumnId!,
+        connection.sourceTableId,
+        connection.sourceColumnId,
+        connection.targetTableId,
+        connection.targetColumnId,
         current.kind,
         current.id,
       )
@@ -1102,11 +1226,24 @@ export class DiagramCanvas implements OnDestroy {
     // Reconnecting an existing endpoint edits the one canonical relationship;
     // it does not create a new id or a second edge.
     this.store.updateRelationship(current.id, {
-      sourceTableId: sourceTableId!,
-      sourceColumnId: sourceColumnId!,
-      targetTableId: targetTableId!,
-      targetColumnId: targetColumnId!,
+      sourceTableId: connection.sourceTableId,
+      sourceColumnId: connection.sourceColumnId,
+      targetTableId: connection.targetTableId,
+      targetColumnId: connection.targetColumnId,
     });
+  }
+
+  private relationshipKindForConnection(
+    document: DiagramDocumentDto,
+    connection: {
+      sourceTableId: string;
+      targetTableId: string;
+    },
+  ): 'DATABASE' | 'APPLICATION' {
+    return databaseIdForTable(document, connection.sourceTableId) ===
+      databaseIdForTable(document, connection.targetTableId)
+      ? 'DATABASE'
+      : 'APPLICATION';
   }
 
   private reconcile(
@@ -1132,12 +1269,12 @@ export class DiagramCanvas implements OnDestroy {
       this.lastEdgeSignature = '';
       this.lastPositionsSignature = '';
       this.lastNodeDataSignature = '';
-      this.lastTablePositions.clear();
       this.lastPortSignatures.clear();
     }
 
     // Positions, relationships and relationship metadata are deliberately excluded.
-    // X6 tracks endpoints during movement; routes are refreshed after a drag ends.
+    // X6 keeps edge endpoints attached to their node/handle views, so node moves
+    // propagate to every connected edge without rebuilding the edge cells.
     // Only node/port structure belongs here.
     const structure = JSON.stringify({
       tables: document.tables.map((table) => ({
@@ -1187,14 +1324,6 @@ export class DiagramCanvas implements OnDestroy {
       ]),
     });
     const specs = relationshipEdgeSpecs(document, visibility, hiddenServices);
-    const movedTableIds = new Set(
-      document.tables
-        .filter((table) => {
-          const previous = this.lastTablePositions.get(table.id);
-          return previous && (previous.x !== table.x || previous.y !== table.y);
-        })
-        .map((table) => table.id),
-    );
     const edgesKey = edgeSignature(specs);
     const highlightKey = JSON.stringify({ selection, multiSelection, hovered, query });
     const structureChanged = documentChanged || structure !== this.lastStructureSignature;
@@ -1207,9 +1336,6 @@ export class DiagramCanvas implements OnDestroy {
       if (structureChanged) {
         this.cleanupTempEdges();
         this.rebuildCells(graph, document, specs, hiddenServices);
-        if (movedTableIds.size > 0) {
-          this.reconcileEdges(graph, specs, relationshipIdsForMovedTables(specs, movedTableIds));
-        }
         this.lastStructureSignature = structure;
         this.lastEdgeSignature = edgesKey;
         this.lastPositionsSignature = positions;
@@ -1221,15 +1347,8 @@ export class DiagramCanvas implements OnDestroy {
         }
         if (positionsChanged) {
           this.updatePositions(graph, document, hiddenServices);
-          if (movedTableIds.size > 0 && !this.nodeDragInProgress) {
-            this.reconcileEdges(graph, specs, relationshipIdsForMovedTables(specs, movedTableIds));
-          }
           this.lastPositionsSignature = positions;
         }
-      }
-      this.lastTablePositions.clear();
-      for (const table of document.tables) {
-        this.lastTablePositions.set(table.id, { x: table.x, y: table.y });
       }
       if (
         highlightKey !== this.lastHighlightKey ||
@@ -1412,7 +1531,14 @@ export class DiagramCanvas implements OnDestroy {
   ): void {
     const hidden = new Set(hiddenServices);
     const tableMeta = document.canvas.tableMeta ?? {};
+    const activelyDragged = (id: string): boolean =>
+      this.nodeDragInProgress && this.draggedNodeId === id;
     for (const table of document.tables) {
+      // The canonical document is committed on drag end; syncing the old
+      // position mid-gesture would fight X6's live drag and snap the table back.
+      if (activelyDragged(table.id)) {
+        continue;
+      }
       const serviceId = tableMeta[table.id]?.serviceId ?? table.serviceId ?? null;
       if (serviceId && hidden.has(serviceId)) {
         continue;
@@ -1423,7 +1549,7 @@ export class DiagramCanvas implements OnDestroy {
       }
     }
     for (const service of servicesOf(document)) {
-      if (hidden.has(service.id)) {
+      if (hidden.has(service.id) || activelyDragged(service.id)) {
         continue;
       }
       const cell = graph.getCellById(service.id);
@@ -1438,6 +1564,9 @@ export class DiagramCanvas implements OnDestroy {
       }
     }
     for (const annotation of document.canvas.annotations ?? []) {
+      if (activelyDragged(annotation.id)) {
+        continue;
+      }
       const cell = graph.getCellById(annotation.id);
       if (
         cell?.isNode() &&
@@ -1448,11 +1577,15 @@ export class DiagramCanvas implements OnDestroy {
     }
   }
 
-  /** Preserve canonical edge IDs, recreating views only when their route is stale. */
+  /**
+   * Applies the canonical edge spec in place. Existing edge cells are never
+   * removed/re-added: X6 recalculates every path from the live node and handle
+   * positions, and doing a same-id remove/add leaves the previous SVG view
+   * orphaned in the stage (the ghost line seen while dragging).
+   */
   private reconcileEdges(
     graph: Graph,
     specs: RelationshipEdgeSpec[],
-    recreateIds: ReadonlySet<string> = new Set(),
   ): void {
     const desired = new Map(specs.map((spec) => [spec.id, spec]));
     for (const edge of [...graph.getEdges()]) {
@@ -1462,7 +1595,7 @@ export class DiagramCanvas implements OnDestroy {
     }
     for (const spec of specs) {
       const existing = graph.getCellById(spec.id);
-      if (existing?.isEdge() && !recreateIds.has(spec.id)) {
+      if (existing?.isEdge()) {
         this.applyEdgeSpec(existing as X6Edge, spec);
         continue;
       }
@@ -1472,6 +1605,7 @@ export class DiagramCanvas implements OnDestroy {
         shape: 'edge',
         source: { cell: spec.sourceTableId, port: `out-${spec.sourceColumnId}` },
         target: { cell: spec.targetTableId, port: `in-${spec.targetColumnId}` },
+        vertices: spec.vertices,
         router: { name: 'manhattan', args: { padding: 20 } },
         connector: { name: 'rounded', args: { radius: 8 } },
         zIndex: 1,
@@ -1479,6 +1613,7 @@ export class DiagramCanvas implements OnDestroy {
         labels: this.edgeLabels(spec),
       });
     }
+    this.scheduleViewCleanup(graph);
   }
 
   /** Restores an edge after a rejected or invalid endpoint drag. */
@@ -1511,6 +1646,16 @@ export class DiagramCanvas implements OnDestroy {
     if (currentTarget.cell !== target.cell || currentTarget.port !== target.port) {
       edge.setTarget(target);
     }
+    const currentVertices = edge.getVertices();
+    if (
+      currentVertices.length !== spec.vertices.length ||
+      currentVertices.some(
+        (vertex, index) =>
+          vertex.x !== spec.vertices[index].x || vertex.y !== spec.vertices[index].y,
+      )
+    ) {
+      edge.setVertices(spec.vertices);
+    }
     edge.setAttrs({ line: this.edgeLineAttrs(spec) });
     edge.setLabels(this.edgeLabels(spec));
   }
@@ -1522,6 +1667,7 @@ export class DiagramCanvas implements OnDestroy {
       strokeDasharray: spec.kind === 'APPLICATION' ? '6 5' : undefined,
       targetMarker: { name: 'block', args: { width: 9, height: 9 } },
       cursor: 'pointer',
+      pointerEvents: 'stroke',
     };
   }
 
@@ -1646,6 +1792,7 @@ export class DiagramCanvas implements OnDestroy {
           strokeDasharray: relationship.kind === 'APPLICATION' ? '6 5' : undefined,
           targetMarker: { name: 'block', args: { width: 9, height: 9 } },
           cursor: 'pointer',
+          pointerEvents: 'stroke',
           opacity: focusedRelationship && !highlighted ? 0.55 : 1,
         },
       });
@@ -1717,13 +1864,44 @@ export class DiagramCanvas implements OnDestroy {
     const moved = this.nodeMovedDuringDrag;
     this.nodeDragInProgress = false;
     this.nodeMovedDuringDrag = false;
-    if (!moved || !graph) {
+    this.draggedNodeId = null;
+    if (moved && graph && this.graph === graph) {
+      this.scheduleViewCleanup(graph);
+    }
+  }
+
+  /**
+   * X6 keeps a renderer-side view per cell. Removing and re-adding a cell with
+   * the same id in the same tick can leave the previous SVG group attached to
+   * the stage (a ghost edge with an old path and label). This removes any view
+   * element that is no longer the renderer's current view for its cell, while
+   * leaving the live node/edge views untouched.
+   */
+  private removeOrphanedCellViews(graph: Graph): void {
+    const stage = graph.view.stage;
+    const current = new Set<Element>();
+    for (const cell of graph.getCells()) {
+      const container = graph.findViewByCell(cell)?.container;
+      if (container) {
+        current.add(container);
+      }
+    }
+    for (const element of [...stage.querySelectorAll('.x6-cell[data-cell-id]')]) {
+      if (!current.has(element)) {
+        element.remove();
+      }
+    }
+  }
+
+  private scheduleViewCleanup(graph: Graph): void {
+    if (this.viewCleanupScheduled) {
       return;
     }
+    this.viewCleanupScheduled = true;
     requestAnimationFrame(() => {
-      const document = this.store.document();
-      if (document && this.graph === graph) {
-        this.cleanupStrayEdges(graph, document, true);
+      this.viewCleanupScheduled = false;
+      if (this.graph === graph) {
+        this.removeOrphanedCellViews(graph);
       }
     });
   }
@@ -1757,6 +1935,7 @@ export class DiagramCanvas implements OnDestroy {
       } finally {
         this.suppressGraphEvents = previousSuppressGraphEvents;
       }
+      this.scheduleViewCleanup(graph);
       return;
     }
 
@@ -1769,5 +1948,6 @@ export class DiagramCanvas implements OnDestroy {
     // Restore any canonical edge that an invalid drag or view-only removal dropped.
     // The canonical id stays the same; only the X6 view is repaired.
     this.reconcileEdges(graph, specs);
+    this.scheduleViewCleanup(graph);
   }
 }

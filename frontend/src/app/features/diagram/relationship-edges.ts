@@ -19,6 +19,7 @@ export interface RelationshipEdgeSpec {
   kind: RelationshipKind;
   label: string;
   color: string;
+  vertices: Array<{ x: number; y: number }>;
 }
 
 export function relationshipIdsForMovedTables(
@@ -236,6 +237,7 @@ export function relationshipEdgeSpecs(
         document.canvas.relationshipMeta?.[relationship.id]?.warning ?? null,
       ),
       color: relationshipColor(relationship),
+      vertices: document.canvas.relationshipMeta?.[relationship.id]?.routeVertices ?? [],
     }));
 }
 

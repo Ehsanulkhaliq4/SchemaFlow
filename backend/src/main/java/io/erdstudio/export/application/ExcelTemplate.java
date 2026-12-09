@@ -46,28 +46,41 @@ public final class ExcelTemplate {
     }
 
     public static String generatedSheetName(String preferred, Set<String> usedNames) {
-        String base = slug(preferred);
-        if (base.isBlank()) {
-            base = "Service";
-        }
-        base = base.substring(0, Math.min(28, base.length()));
+        String base = worksheetBaseName(preferred);
         String candidate = base;
         int suffix = 2;
-        boolean conflict = true;
-        while (conflict) {
-            conflict = false;
-            for (String used : usedNames) {
-                if (used.equalsIgnoreCase(candidate)) {
-                    conflict = true;
-                    break;
-                }
-            }
-            if (conflict) {
-                String tail = "-" + suffix++;
-                candidate = base.substring(0, Math.min(31 - tail.length(), base.length())) + tail;
-            }
+        while (containsIgnoreCase(usedNames, candidate)) {
+            String tail = " (" + suffix++ + ")";
+            candidate = truncate(base, 31 - tail.length()) + tail;
         }
         return candidate;
+    }
+
+    public static String worksheetBaseName(String preferred) {
+        String candidate = preferred == null ? "" : preferred.trim();
+        candidate = candidate
+                .replaceAll("[\\\\/?*\\[\\]:]", "-")
+                .replaceAll("[\\p{Cntrl}]", "")
+                .replaceAll("\\s+", " ")
+                .replaceAll("^'+|'+$", "")
+                .trim();
+        if (candidate.isBlank()) {
+            candidate = "Unassigned";
+        }
+        return truncate(candidate, 31);
+    }
+
+    public static boolean containsIgnoreCase(Set<String> names, String candidate) {
+        return names.stream().anyMatch(name -> name.equalsIgnoreCase(candidate));
+    }
+
+    private static String truncate(String value, int limit) {
+        int end = Math.min(value.length(), limit);
+        if (end > 0 && end < value.length()
+                && Character.isHighSurrogate(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(0, end);
     }
 
     public static String slug(String value) {

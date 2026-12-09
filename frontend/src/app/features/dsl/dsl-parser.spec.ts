@@ -322,4 +322,41 @@ describe('DSL parser', () => {
     }
     expect(line).toContain('owner: platform');
   });
+
+  it('persists service database assignments in DSL metadata', () => {
+    const parsed = parseDsl('service users [databaseid: shared-db] {\n}\n');
+    const service = parsed.document.canvas.services![0];
+
+    expect(service.databaseId).toBe('shared-db');
+    expect(serializeServiceHeaderLine(parsed.document, service.id))
+      .toContain('databaseid: shared-db');
+  });
+
+  it('preserves relationship route vertices when DSL is regenerated', () => {
+    const parsed = parseDsl(MICROSERVICE_DSL);
+    const relationship = parsed.document.relationships[0];
+    const meta = parsed.document.canvas.relationshipMeta?.[relationship.id];
+    const routed: DiagramDocumentDto = {
+      ...parsed.document,
+      canvas: {
+        ...parsed.document.canvas,
+        relationshipMeta: {
+          ...parsed.document.canvas.relationshipMeta,
+          [relationship.id]: {
+            joinCondition: meta?.joinCondition ?? '',
+            sourceServiceId: meta?.sourceServiceId ?? null,
+            targetServiceId: meta?.targetServiceId ?? null,
+            warning: meta?.warning ?? null,
+            metadata: meta?.metadata ?? {},
+            routeVertices: [{ x: 340, y: 180 }],
+          },
+        },
+      },
+    };
+
+    const reparsed = parseDsl(serializeDsl(routed), { base: routed }).document;
+    expect(reparsed.canvas.relationshipMeta?.[relationship.id]?.routeVertices).toEqual([
+      { x: 340, y: 180 },
+    ]);
+  });
 });

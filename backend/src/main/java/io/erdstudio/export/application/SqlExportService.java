@@ -16,6 +16,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /** Generates valid PostgreSQL DDL, one isolated script per service database. */
@@ -35,7 +37,7 @@ public class SqlExportService {
                     ExcelTemplate.SHEET_NAMES.get(1), false, null, Map.of());
             return List.of(new SqlFileDto(
                     fallback.id(), fallback.name(), fallback.fileName(),
-                    script(fallback, List.of(), List.of(), List.of(), issues), 0, 0));
+                    script(fallback, List.of(), Set.of(), List.of(), List.of(), issues), 0, 0));
         }
 
         Map<String, ExportServiceInfo> serviceById = new LinkedHashMap<>();
@@ -52,18 +54,21 @@ public class SqlExportService {
                         ExcelTemplate.SHEET_NAMES.get(1), true, null, Map.of());
             }
             String fileName = uniqueFileName(service.fileName(), usedFileNames);
+            Set<UUID> tableIds = tables.stream()
+                    .map(ExportTableModel::id)
+                    .collect(Collectors.toSet());
             List<ExportRelationshipModel> databaseRelationships = model.relationships().stream()
                     .filter(ExportRelationshipModel::isDatabase)
-                    .filter(relationship -> owns(tables, relationship.sourceTableId()))
+                    .filter(relationship -> tableIds.contains(relationship.sourceTableId()))
                     .toList();
             files.add(new SqlFileDto(
                     service.id(),
                     service.name(),
                     fileName,
-                    script(service, tables, model.tables(), model.relationships(), issues),
+                    script(service, tables, tableIds, model.tables(), model.relationships(), issues),
                     tables.size(),
                     (int) databaseRelationships.stream()
-                            .filter(relationship -> owns(tables, relationship.targetTableId()))
+                            .filter(relationship -> tableIds.contains(relationship.targetTableId()))
                             .count()));
         });
         return files;
@@ -72,6 +77,7 @@ public class SqlExportService {
     private String script(
             ExportServiceInfo service,
             List<ExportTableModel> tables,
+            Set<UUID> ownedTableIds,
             List<ExportTableModel> allTables,
             List<ExportRelationshipModel> allRelationships,
             List<ExportIssue> issues) {
@@ -91,10 +97,16 @@ public class SqlExportService {
         tables.forEach(table -> tablesById.put(table.id(), table));
         Map<UUID, ExportTableModel> allTablesById = new LinkedHashMap<>();
         allTables.forEach(table -> allTablesById.put(table.id(), table));
+        Map<UUID, ExportColumnModel> columnsById = allTables.stream()
+                .flatMap(table -> table.columns().stream())
+                .collect(Collectors.toMap(
+                        ExportColumnModel::id,
+                        Function.identity(),
+                        (first, ignored) -> first));
         List<ExportRelationshipModel> localDatabaseRelationships = allRelationships.stream()
                 .filter(ExportRelationshipModel::isDatabase)
-                .filter(relationship -> owns(tables, relationship.sourceTableId())
-                        && owns(tables, relationship.targetTableId()))
+                .filter(relationship -> ownedTableIds.contains(relationship.sourceTableId())
+                        && ownedTableIds.contains(relationship.targetTableId()))
                 .toList();
 
         sql.append("-- Tables are created in dependency order; FKs are added afterwards\n")
@@ -131,17 +143,15 @@ public class SqlExportService {
                     ? name("fk", source.name(), target.name())
                     : first.constraintName();
             String sourceColumns = relationships.stream()
-                    .map(relationship -> columnName(tablesById, relationship.sourceColumnId()))
+                    .map(relationship -> columnName(columnsById, relationship.sourceColumnId()))
                     .filter(value -> value != null && !value.isBlank())
                     .map(SqlExportService::quote)
-                    .reduce((a, b) -> a + ", " + b)
-                    .orElse("");
+                    .collect(Collectors.joining(", "));
             String targetColumns = relationships.stream()
-                    .map(relationship -> columnName(tablesById, relationship.targetColumnId()))
+                    .map(relationship -> columnName(columnsById, relationship.targetColumnId()))
                     .filter(value -> value != null && !value.isBlank())
                     .map(SqlExportService::quote)
-                    .reduce((a, b) -> a + ", " + b)
-                    .orElse("");
+                    .collect(Collectors.joining(", "));
             if (sourceColumns.isBlank() || targetColumns.isBlank()) {
                 return;
             }
@@ -158,26 +168,26 @@ public class SqlExportService {
 
         List<ExportRelationshipModel> skipped = allRelationships.stream()
                 .filter(ExportRelationshipModel::isDatabase)
-                .filter(relationship -> owns(tables, relationship.sourceTableId())
-                        && !owns(tables, relationship.targetTableId()))
+                .filter(relationship -> ownedTableIds.contains(relationship.sourceTableId())
+                        && !ownedTableIds.contains(relationship.targetTableId()))
                 .toList();
         if (!skipped.isEmpty()) {
             sql.append("\n-- Skipped cross-database foreign keys (microservice isolation)\n");
             skipped.forEach(relationship -> sql.append("--   ")
                     .append(comment(relationship.kind())).append(' ')
-                    .append(comment(describeJoin(relationship, allTablesById))).append('\n'));
+                    .append(comment(describeJoin(relationship, allTablesById, columnsById))).append('\n'));
         }
 
         List<ExportRelationshipModel> application = allRelationships.stream()
                 .filter(relationship -> !relationship.isDatabase())
-                .filter(relationship -> owns(tables, relationship.sourceTableId())
-                        || owns(tables, relationship.targetTableId()))
+                .filter(relationship -> ownedTableIds.contains(relationship.sourceTableId())
+                        || ownedTableIds.contains(relationship.targetTableId()))
                 .toList();
         if (!application.isEmpty()) {
             sql.append("\n-- Application relationships are logical joins only; no FK constraint is created\n");
             application.forEach(relationship -> sql.append("--   APPLICATION JOIN [")
                     .append(relationship.joinType() == null ? "INNER" : relationship.joinType())
-                    .append("] ").append(comment(describeJoin(relationship, allTablesById)))
+            .append("] ").append(comment(describeJoin(relationship, allTablesById, columnsById)))
                     .append('\n'));
         }
         return sql.toString();
@@ -378,13 +388,15 @@ public class SqlExportService {
     }
 
     private String describeJoin(
-            ExportRelationshipModel relationship, Map<UUID, ExportTableModel> tablesById) {
+            ExportRelationshipModel relationship,
+            Map<UUID, ExportTableModel> tablesById,
+            Map<UUID, ExportColumnModel> columnsById) {
         ExportTableModel source = tablesById.get(relationship.sourceTableId());
         ExportTableModel target = tablesById.get(relationship.targetTableId());
         return (source == null ? "?" : source.name()) + "."
-                + columnName(tablesById, relationship.sourceColumnId())
+                + columnName(columnsById, relationship.sourceColumnId())
                 + " -> " + (target == null ? "?" : target.name()) + "."
-                + columnName(tablesById, relationship.targetColumnId());
+                + columnName(columnsById, relationship.targetColumnId());
     }
 
     private boolean isIndexed(ExportColumnModel column) {
@@ -397,19 +409,9 @@ public class SqlExportService {
         return Boolean.parseBoolean(String.valueOf(metadata.get("index")));
     }
 
-    private static boolean owns(List<ExportTableModel> tables, UUID tableId) {
-        return tables.stream().anyMatch(table -> table.id().equals(tableId));
-    }
-
-    private static String columnName(Map<UUID, ExportTableModel> tablesById, UUID columnId) {
-        for (ExportTableModel table : tablesById.values()) {
-            for (ExportColumnModel column : table.columns()) {
-                if (column.id().equals(columnId)) {
-                    return column.name();
-                }
-            }
-        }
-        return null;
+    private static String columnName(Map<UUID, ExportColumnModel> columnsById, UUID columnId) {
+        ExportColumnModel column = columnsById.get(columnId);
+        return column == null ? null : column.name();
     }
 
     private static String joinColumns(List<String> columns) {
