@@ -89,6 +89,10 @@ export function relationshipColor(relationship: RelationshipDto): string {
   return relationship.kind === 'DATABASE' ? '#3f51b5' : '#f59e0b';
 }
 
+export function relationshipStrokeDasharray(kind: RelationshipKind): string {
+  return kind === 'APPLICATION' ? '6 5' : 'none';
+}
+
 export function relationshipLabel(
   relationship: RelationshipDto,
   warning: string | null = null,

@@ -52,6 +52,7 @@ import {
   isDuplicateConnection,
   portSignature,
   relationshipColor,
+  relationshipStrokeDasharray,
   relationshipEdgeSpecs,
   relationshipLabel,
   type RelationshipEdgeSpec,
@@ -1070,7 +1071,10 @@ export class DiagramCanvas implements OnDestroy {
 
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.resizeGraph());
-      this.resizeObserver.observe(this.host.nativeElement);
+      const resizeTarget = this.canvasArea();
+      if (resizeTarget) {
+        this.resizeObserver.observe(resizeTarget);
+      }
     }
     requestAnimationFrame(() => this.resizeGraph());
 
@@ -1664,7 +1668,7 @@ export class DiagramCanvas implements OnDestroy {
     return {
       stroke: spec.color,
       strokeWidth: 2,
-      strokeDasharray: spec.kind === 'APPLICATION' ? '6 5' : undefined,
+      strokeDasharray: relationshipStrokeDasharray(spec.kind),
       targetMarker: { name: 'block', args: { width: 9, height: 9 } },
       cursor: 'pointer',
       pointerEvents: 'stroke',
@@ -1789,7 +1793,7 @@ export class DiagramCanvas implements OnDestroy {
         line: {
           stroke: relationshipColor(relationship),
           strokeWidth: highlighted ? 3.5 : 2,
-          strokeDasharray: relationship.kind === 'APPLICATION' ? '6 5' : undefined,
+          strokeDasharray: relationshipStrokeDasharray(relationship.kind),
           targetMarker: { name: 'block', args: { width: 9, height: 9 } },
           cursor: 'pointer',
           pointerEvents: 'stroke',
@@ -1841,8 +1845,16 @@ export class DiagramCanvas implements OnDestroy {
       return;
     }
     const host = this.host.nativeElement;
-    if (host.clientWidth > 0 && host.clientHeight > 0) {
-      graph.resize(host.clientWidth, host.clientHeight);
+    const resizeTarget = this.canvasArea();
+    if (!resizeTarget) {
+      return;
+    }
+    const targetRect = resizeTarget.getBoundingClientRect();
+    const hostRect = host.getBoundingClientRect();
+    const width = resizeTarget.clientWidth;
+    const height = targetRect.bottom - hostRect.top;
+    if (width > 0 && height > 0) {
+      graph.resize(width, height);
     }
   }
 

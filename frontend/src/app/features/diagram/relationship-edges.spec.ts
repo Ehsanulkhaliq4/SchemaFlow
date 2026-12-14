@@ -5,6 +5,7 @@ import {
   isDuplicateConnection,
   relationshipIdsForMovedTables,
   relationshipEdgeSpecs,
+  relationshipStrokeDasharray,
   repairRelationships,
   sanitizeRelationships,
 } from './relationship-edges';
@@ -45,6 +46,11 @@ function document(relationships: RelationshipDto[] = []): DiagramDocumentDto {
 }
 
 describe('relationship edge projection', () => {
+  it('clears the application dash pattern when a relationship becomes a database FK', () => {
+    expect(relationshipStrokeDasharray('APPLICATION')).toBe('6 5');
+    expect(relationshipStrokeDasharray('DATABASE')).toBe('none');
+  });
+
   it('creates exactly one stable edge spec per relationship', () => {
     const relationship = newRelationship('users', 'users-id', 'user_roles', 'roles-user-id');
     const specs = relationshipEdgeSpecs(document([relationship]), 'ALL');
