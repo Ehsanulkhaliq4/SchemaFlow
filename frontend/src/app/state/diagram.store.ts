@@ -34,7 +34,6 @@ import {
   removeTable,
   duplicateTable,
   servicesOf,
-  setDslState,
   setDatabaseTopology,
   setServiceDatabase,
   setLayout,
@@ -58,7 +57,6 @@ import {
   patchDslText,
   regenerateDslFromDocument,
   semanticSignature,
-  serializeDsl,
 } from '../features/dsl/dsl-parser';
 import { DiagramService } from '../features/diagram/diagram.service';
 
@@ -395,13 +393,7 @@ export const DiagramStore = signalStore(
       if (!force && current.canvas.dslText && current.canvas.dslSignature === signature) {
         return;
       }
-      store.execute('Regenerate DSL', (document) =>
-        setDslState(document, {
-          dslText: serializeDsl(document),
-          dslSignature: signature,
-          diagnostics: [],
-        }),
-      );
+      store.execute('Regenerate DSL', (document) => regenerateDslFromDocument(document));
     },
     updateMeta(
       patch: Partial<Pick<DiagramDocumentDto, 'name' | 'description' | 'databaseType'>>,

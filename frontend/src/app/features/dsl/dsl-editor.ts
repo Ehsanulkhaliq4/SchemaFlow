@@ -15,10 +15,11 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api.js';
 import type {
   DiagramDocumentDto,
+  DslPosition,
   DslSourceMap,
 } from '../../core/api/api.models';
 import { DiagramStore, type DiagramSelection } from '../../state/diagram.store';
-import { semanticSignature, serializeDsl } from './dsl-parser';
+import { parseDsl, semanticSignature, serializeDsl } from './dsl-parser';
 import { editorRangeFor, mapOffsetAfterEdit, minimalTextEdit } from './text-edits';
 
 type MonacoApi = typeof Monaco;
@@ -383,7 +384,10 @@ export class DslEditor implements OnDestroy {
     const selectionKey = JSON.stringify(selection);
     if (selectionKey !== this.lastSelectionKey) {
       this.lastSelectionKey = selectionKey;
-      this.updateSelectionDecoration(document, selection);
+      const sourceMap =
+        document.canvas.sourceMap ??
+        parseDsl(text, { base: document }).sourceMap;
+      this.updateSelectionDecoration(selection, sourceMap);
     }
   });
 
@@ -690,58 +694,52 @@ export class DslEditor implements OnDestroy {
   }
 
   private updateSelectionDecoration(
-    document: DiagramDocumentDto,
     selection: DiagramSelection | null,
+    sourceMap: DslSourceMap | undefined,
   ): void {
     if (!this.monaco || !this.editor || !this.decorations) {
       return;
     }
-    const map = document.canvas.sourceMap;
-    const line = lineForSelection(selection, map);
-    if (!line) {
+    const position = lineForSelection(selection, sourceMap);
+    if (!position) {
       this.decorations.clear();
       return;
     }
+    const { line } = position;
     this.decorations.set([
       {
         range: new this.monaco.Range(line, 1, line, 1),
         options: {
           isWholeLine: true,
           className: 'erd-selected-line',
-          glyphMarginClassName: 'erd-selected-glyph',
-          overviewRuler: {
-            color: '#3f51b5',
-            position: this.monaco.editor.OverviewRulerLane.Full,
-          },
         },
       },
     ]);
     this.lastDecoratedLine = line;
-    if (!this.editor.hasTextFocus()) {
-      if (this.editor.getPosition()?.lineNumber !== line) {
-        this.lastCursorLine = line;
-        this.applyingCursorSelection = true;
-        try {
-          this.editor.setPosition({ lineNumber: line, column: 1 });
-        } finally {
-          this.applyingCursorSelection = false;
-        }
-        this.updateCursorStatus();
+    // Keep the text column when an editor-originated selection is on this line.
+    if (this.editor.getPosition()?.lineNumber !== line) {
+      this.lastCursorLine = line;
+      this.applyingCursorSelection = true;
+      try {
+        this.editor.setPosition({ lineNumber: line, column: position.column });
+      } finally {
+        this.applyingCursorSelection = false;
       }
-      this.editor.revealLineInCenterIfOutsideViewport(line);
+      this.updateCursorStatus();
     }
+    this.editor.revealLineInCenterIfOutsideViewport(line);
   }
 }
 
 function lineForSelection(
   selection: DiagramSelection | null,
   map: DslSourceMap | undefined,
-): number | null {
+): DslPosition | null {
   if (!selection || !map) {
     return null;
   }
   if (selection.kind === 'column') {
-    return map.columns[selection.id]?.line ?? map.tables[selection.tableId]?.line ?? null;
+    return map.columns[selection.id] ?? map.tables[selection.tableId] ?? null;
   }
   const collection =
     selection.kind === 'table'
@@ -749,7 +747,7 @@ function lineForSelection(
       : selection.kind === 'relationship'
         ? map.relationships
         : map.services;
-  return collection[selection.id]?.line ?? null;
+  return collection[selection.id] ?? null;
 }
 
 function selectionForLine(

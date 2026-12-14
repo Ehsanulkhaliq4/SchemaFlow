@@ -178,6 +178,11 @@ function unquote(value: string): string {
   return trimmed;
 }
 
+function sourceColumn(line: string, text: string): number {
+  const index = line.indexOf(text);
+  return index < 0 ? 1 : index + 1;
+}
+
 export function parseDslMetadata(raw: string | null | undefined): Record<string, string> {
   if (!raw) {
     return {};
@@ -505,6 +510,12 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
   const baseServices = base?.canvas.services ?? [];
   const baseTables = base?.tables ?? [];
   const baseServiceByName = new Map(baseServices.map((service) => [slug(service.name), service]));
+  const baseColumnIdsByTable = new Map(
+    baseTables.map((table) => [
+      table.id,
+      new Map(table.columns.map((column) => [column.name, column.id])),
+    ]),
+  );
   const baseTableByKey = new Map<string, TableDto>(
     baseTables.map((table) => {
       const metaServiceId = base?.canvas.tableMeta?.[table.id]?.serviceId ?? null;
@@ -572,7 +583,10 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
       } else {
         services.push(service);
       }
-      sourceMap.services[id] = { line: lineNumber, column: 1 };
+      sourceMap.services[id] = {
+        line: lineNumber,
+        column: sourceColumn(code, serviceHeader.name),
+      };
       stack.push({ kind: 'service', id });
       return;
     }
@@ -612,7 +626,10 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
         tables.push(table);
         service?.tableIds.push(tableId);
       }
-      sourceMap.tables[tableId] = { line: lineNumber, column: 1 };
+      sourceMap.tables[tableId] = {
+        line: lineNumber,
+        column: sourceColumn(code, tableHeader.name),
+      };
       tableMeta[tableId] = {
         serviceId: service?.id ?? null,
         icon: tableHeader.metadata['icon'] ?? null,
@@ -625,7 +642,11 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
       return;
     }
 
-    const relationship = parseRelationshipLine(trimmed, { line: lineNumber, column: 1 }, comment);
+    const relationship = parseRelationshipLine(
+      trimmed,
+      { line: lineNumber, column: sourceColumn(code, trimmed) },
+      comment,
+    );
     if (relationship) {
       pendingRelationships.push(relationship);
       return;
@@ -634,16 +655,17 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
     const activeTable = [...stack].reverse().find((entry) => entry.kind === 'table');
     const table = tables.find((item) => item.id === activeTable?.id);
     if (table) {
-      const existingColumn = table.columns.find(
-        (item) => item.name === trimmed.split(/\s+/)[0],
-      );
+      const columnName = trimmed.split(/\s+/)[0];
+      const existingColumnId =
+        table.columns.find((item) => item.name === columnName)?.id ??
+        baseColumnIdsByTable.get(table.id)?.get(columnName);
       const parsed = parseColumnLine(
         trimmed,
         table.id,
         table.columns.length,
         { line: lineNumber, column: 1 },
         comment,
-        existingColumn?.id,
+        existingColumnId,
       );
       if (parsed) {
         table.columns.push(parsed.column);
@@ -652,7 +674,10 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
           metadata: parsed.metadata,
           comment: parsed.comment,
         };
-        sourceMap.columns[parsed.column.id] = { line: lineNumber, column: 1 };
+        sourceMap.columns[parsed.column.id] = {
+          line: lineNumber,
+          column: sourceColumn(code, parsed.column.name),
+        };
         return;
       }
     }
@@ -878,7 +903,7 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
         ...pending.metadata,
       },
     };
-    sourceMap.relationships[relationshipId] = { line: pending.position.line, column: 1 };
+    sourceMap.relationships[relationshipId] = pending.position;
   }
 
   services.forEach((service) => {
@@ -1227,13 +1252,15 @@ export type DslTextTarget =
   | { kind: 'service'; id: string };
 
 export function regenerateDslFromDocument(document: DiagramDocumentDto): DiagramDocumentDto {
+  const serialized = serializeDslWithSourceMap(document);
   return {
     ...document,
     canvas: {
       ...document.canvas,
-      dslText: serializeDsl(document),
+      dslText: serialized.text,
       dslSignature: semanticSignature(document),
       diagnostics: [],
+      sourceMap: serialized.sourceMap,
     },
   };
 }
@@ -1371,22 +1398,40 @@ export function patchDslColumnOrder(
   };
 }
 
-/** Regenerate DSL from the canonical model for documents that did not originate in the editor. */
-export function serializeDsl(document: DiagramDocumentDto): string {
+/** Regenerate DSL and source locations from the canonical model. */
+export function serializeDslWithSourceMap(
+  document: DiagramDocumentDto,
+): { text: string; sourceMap: DslSourceMap } {
   const services = document.canvas.services ?? [];
   const tableMeta = document.canvas.tableMeta ?? {};
   const lines: string[] = ['# Generated from the diagram document'];
+  const sourceMap: DslSourceMap = { services: {}, tables: {}, columns: {}, relationships: {} };
 
   const renderTable = (table: TableDto, indent: string): void => {
-    lines.push(`${indent}${serializeTableHeaderLine(document, table.id)}`);
+    const header = `${indent}${serializeTableHeaderLine(document, table.id) ?? ''}`;
+    sourceMap.tables[table.id] = {
+      line: lines.length + 1,
+      column: sourceColumn(header, table.name),
+    };
+    lines.push(header);
     for (const column of table.columns) {
-      lines.push(`${indent}  ${serializeColumnLine(document, table.id, column.id)}`);
+      const line = `${indent}  ${serializeColumnLine(document, table.id, column.id) ?? ''}`;
+      sourceMap.columns[column.id] = {
+        line: lines.length + 1,
+        column: sourceColumn(line, column.name),
+      };
+      lines.push(line);
     }
     lines.push(`${indent}}`);
   };
 
   for (const service of services) {
-    lines.push(serializeServiceHeaderLine(document, service.id)!);
+    const line = serializeServiceHeaderLine(document, service.id) ?? '';
+    sourceMap.services[service.id] = {
+      line: lines.length + 1,
+      column: sourceColumn(line, service.name),
+    };
+    lines.push(line);
     for (const tableId of service.tableIds) {
       const table = document.tables.find((item) => item.id === tableId);
       if (table) {
@@ -1404,8 +1449,14 @@ export function serializeDsl(document: DiagramDocumentDto): string {
   for (const relationship of document.relationships) {
     const line = serializeRelationshipLine(document, relationship.id);
     if (line) {
+      sourceMap.relationships[relationship.id] = { line: lines.length + 1, column: 1 };
       lines.push(line);
     }
   }
-  return lines.join('\n');
+  return { text: lines.join('\n'), sourceMap };
+}
+
+/** Regenerate DSL from the canonical model for documents that did not originate in the editor. */
+export function serializeDsl(document: DiagramDocumentDto): string {
+  return serializeDslWithSourceMap(document).text;
 }
