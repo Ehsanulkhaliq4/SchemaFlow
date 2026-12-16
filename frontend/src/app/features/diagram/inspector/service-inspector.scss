@@ -1,0 +1,24 @@
+:host {
+  display: block;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--sf-text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.color-field {
+  min-width: 0;
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}

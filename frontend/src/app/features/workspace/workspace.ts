@@ -1,5 +1,6 @@
 import {
   Component,
+  computed,
   ElementRef,
   effect,
   HostListener,
@@ -7,12 +8,7 @@ import {
   OnInit,
   ViewChild,
 } from '@angular/core';
-import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatDividerModule } from '@angular/material/divider';
-import { MatIconModule } from '@angular/material/icon';
-import { MatMenuModule } from '@angular/material/menu';
-import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -20,32 +16,31 @@ import type { DiagramSummaryDto, ProjectDto } from '../../core/api/api.models';
 import { AuthStore } from '../../state/auth.store';
 import { DiagramStore } from '../../state/diagram.store';
 import { ProjectStore } from '../../state/project.store';
-import { UiStore, type WorkspaceMode } from '../../state/ui.store';
+import { persistUiState, UiStore, type WorkspaceMode } from '../../state/ui.store';
+import { IconComponent } from '../../shared/ui/icon';
 import { ConfirmDialog, type ConfirmDialogData } from '../diagram/confirm-dialog';
 import { DiagramCanvas } from '../diagram/diagram-canvas';
 import { DiagramService } from '../diagram/diagram.service';
 import { NameDialog, type NameDialogData, type NameDialogResult } from '../diagram/name-dialog';
 import { PropertiesPanel } from '../diagram/properties-panel';
+import { DslEditor } from '../dsl/dsl-editor';
 import {
   ExportDialog,
   type ExportDialogMode,
 } from '../export/export-dialog';
-import { DslEditor } from '../dsl/dsl-editor';
-import { HealthPanel } from '../health/health-panel';
+import { WorkspaceExplorer } from './workspace-explorer';
+import { WorkspaceNavbar, type ExportAction } from './workspace-navbar';
 
 @Component({
   selector: 'app-workspace',
   imports: [
     DiagramCanvas,
     DslEditor,
-    HealthPanel,
-    PropertiesPanel,
-    MatButtonModule,
-    MatDividerModule,
-    MatIconModule,
-    MatMenuModule,
-    MatToolbarModule,
+    IconComponent,
     MatTooltipModule,
+    PropertiesPanel,
+    WorkspaceExplorer,
+    WorkspaceNavbar,
   ],
   templateUrl: './workspace.html',
   styleUrl: './workspace.scss',
@@ -53,6 +48,7 @@ import { HealthPanel } from '../health/health-panel';
 export class Workspace implements OnInit {
   @ViewChild('workspaceMain') private readonly workspaceMain?: ElementRef<HTMLElement>;
   @ViewChild(DiagramCanvas) private readonly canvas?: DiagramCanvas;
+  @ViewChild(DslEditor) private readonly dslEditor?: DslEditor;
 
   private readonly router = inject(Router);
   private readonly dialog = inject(MatDialog);
@@ -61,6 +57,23 @@ export class Workspace implements OnInit {
   readonly ui = inject(UiStore);
   readonly projects = inject(ProjectStore);
   readonly diagram = inject(DiagramStore);
+
+  readonly selectionLabel = computed(() => {
+    switch (this.diagram.selection()?.kind) {
+      case 'table':
+        return 'Table';
+      case 'column':
+        return 'Column';
+      case 'relationship':
+        return 'Relationship';
+      case 'service':
+        return 'Service group';
+      case 'annotation':
+        return 'Annotation';
+      default:
+        return 'Overview';
+    }
+  });
 
   private resizing: 'left' | 'right' | 'editor' | null = null;
 
@@ -71,11 +84,32 @@ export class Workspace implements OnInit {
         this.ui.openRightSidebar();
       }
     });
+
+    // Keep the panel layout between reloads.
+    effect(() => {
+      persistUiState({
+        leftSidebarOpen: this.ui.leftSidebarOpen(),
+        rightSidebarOpen: this.ui.rightSidebarOpen(),
+        leftSidebarWidth: this.ui.leftSidebarWidth(),
+        rightSidebarWidth: this.ui.rightSidebarWidth(),
+        workspaceMode: this.ui.workspaceMode(),
+        editorWidth: this.ui.editorWidth(),
+        showGrid: this.ui.showGrid(),
+        showMinimap: this.ui.showMinimap(),
+        relationshipVisibility: this.ui.relationshipVisibility(),
+      });
+    });
   }
 
   ngOnInit(): void {
+    this.ui.enforceCompactLayout();
     void this.auth.loadCurrentUser();
     void this.projects.load();
+  }
+
+  @HostListener('window:resize')
+  onWindowResize(): void {
+    this.ui.enforceCompactLayout();
   }
 
   startResize(event: MouseEvent, side: 'left' | 'right' | 'editor'): void {
@@ -136,12 +170,35 @@ export class Workspace implements OnInit {
     return this.ui.workspaceMode() === 'CANVAS';
   }
 
+  closeMobilePanels(): void {
+    if (window.matchMedia('(max-width: 980px)').matches) {
+      this.ui.focusCanvas();
+    }
+  }
+
   @HostListener('document:keydown', ['$event'])
   onGlobalKeyDown(event: KeyboardEvent): void {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
       void this.save();
+      return;
     }
+    if (event.key === '/' && !this.isTypingTarget(event.target)) {
+      const input = globalThis.document.querySelector<HTMLInputElement>('.search-input');
+      if (input) {
+        event.preventDefault();
+        input.focus();
+      }
+    }
+  }
+
+  private isTypingTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) {
+      return false;
+    }
+    return (
+      target.closest('input, textarea, select, [contenteditable="true"], .monaco-editor') !== null
+    );
   }
 
   onSearch(event: Event): void {
@@ -153,6 +210,63 @@ export class Workspace implements OnInit {
     const input = globalThis.document.querySelector<HTMLInputElement>('.search-input');
     if (input) {
       input.value = '';
+    }
+  }
+
+  validateDocument(): void {
+    if (!this.diagram.hasDocument()) {
+      this.ui.notify('Open a diagram to validate its DSL');
+      return;
+    }
+    this.dslEditor?.validate();
+  }
+
+  zoomIn(): void {
+    if (this.canvas) {
+      this.canvas.zoomIn();
+    } else {
+      this.ui.notify('Switch to Canvas or Both mode to zoom the diagram');
+    }
+  }
+
+  zoomOut(): void {
+    if (this.canvas) {
+      this.canvas.zoomOut();
+    } else {
+      this.ui.notify('Switch to Canvas or Both mode to zoom the diagram');
+    }
+  }
+
+  fitCanvas(): void {
+    if (this.canvas) {
+      this.canvas.fit();
+    } else {
+      this.ui.notify('Switch to Canvas or Both mode to fit the diagram');
+    }
+  }
+
+  handleExport(action: ExportAction): void {
+    switch (action) {
+      case 'excel':
+        this.openExportDialog('EXCEL');
+        break;
+      case 'sql':
+        this.openExportDialog('SQL');
+        break;
+      case 'sql-zip':
+        this.exportAllSql();
+        break;
+      case 'dsl':
+        this.exportDsl();
+        break;
+      case 'json':
+        this.exportJson();
+        break;
+      case 'png':
+      case 'svg':
+      case 'pdf':
+        void this.exportDiagram(action.toUpperCase() as 'PNG' | 'SVG' | 'PDF');
+        break;
     }
   }
 
@@ -306,6 +420,10 @@ export class Workspace implements OnInit {
   }
 
   newDiagram(): void {
+    if (!this.projects.activeProjectId()) {
+      this.ui.notify('Create or select a project first');
+      return;
+    }
     const data: NameDialogData = {
       title: 'New diagram',
       submitLabel: 'Create diagram',
@@ -385,7 +503,7 @@ export class Workspace implements OnInit {
     });
     if (confirmed) {
       await this.projects.deleteProject(project.id);
-      this.ui.notify('Diagram deleted');
+      this.ui.notify('Project deleted');
     }
   }
 

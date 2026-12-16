@@ -1,0 +1,163 @@
+@if (facade.store.selectedRelationship(); as relationship) {
+  <div class="sf-inspector-head">
+    <span class="sf-inspector-icon" [class.violet]="relationship.kind === 'APPLICATION'">
+      <app-icon [name]="relationship.kind === 'DATABASE' ? 'database' : 'git-branch'" [size]="17" />
+    </span>
+    <div class="sf-inspector-titles">
+      <h2>{{ title(relationship) }}</h2>
+      <p>
+        {{ relationship.kind === 'DATABASE' ? 'Database relationship' : 'Application join' }}
+        · {{ relationship.cardinality.replaceAll('_', ' ') | lowercase }}
+      </p>
+      <div class="sf-inspector-badges">
+        <span class="sf-badge" [class.blue]="relationship.kind === 'DATABASE'" [class.amber]="relationship.kind === 'APPLICATION'">
+          {{ relationship.kind === 'DATABASE' ? 'FK constraint' : 'No FK' }}
+        </span>
+        <span class="sf-badge mono slate">{{ relationship.cardinality.replaceAll('_', ' ') }}</span>
+        @if (relationship.deferrable) {
+          <span class="sf-badge green">Deferrable</span>
+        }
+      </div>
+    </div>
+  </div>
+
+  <app-collapsible-section title="Endpoints" icon="link-2" [defaultOpen]="true">
+    <div class="sf-card">
+      <div class="sf-kv-row">
+        <span>Source</span>
+        <strong>{{ facade.tableName(relationship.sourceTableId) }}.{{ facade.columnName(relationship.sourceTableId, relationship.sourceColumnId) }}</strong>
+      </div>
+      <div class="sf-kv-row">
+        <span>Target</span>
+        <strong>{{ facade.tableName(relationship.targetTableId) }}.{{ facade.columnName(relationship.targetTableId, relationship.targetColumnId) }}</strong>
+      </div>
+      <div class="sf-kv-row">
+        <span>Services</span>
+        <span>{{ facade.serviceName(facade.relationshipMeta()?.sourceServiceId ?? null) }} → {{ facade.serviceName(facade.relationshipMeta()?.targetServiceId ?? null) }}</span>
+      </div>
+      @if (facade.relationshipMeta()?.joinCondition; as joinCondition) {
+        <div class="sf-kv-row">
+          <span>Join</span>
+          <code>{{ joinCondition }}</code>
+        </div>
+      }
+      @if (facade.relationshipMeta()?.warning; as warning) {
+        <div class="warning-row">
+          <app-icon name="triangle-alert" [size]="13" />
+          <span>{{ warning }}</span>
+        </div>
+      }
+    </div>
+  </app-collapsible-section>
+
+  <app-collapsible-section title="Definition" icon="sliders-horizontal" [defaultOpen]="true">
+    <div class="sf-inspector-section">
+      <div class="sf-field-grid">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Kind</mat-label>
+          <mat-select [value]="relationship.kind" (selectionChange)="facade.onKind($event.value)">
+            @for (kind of facade.kinds; track kind) {
+              <mat-option [value]="kind">{{ kind === 'DATABASE' ? 'Database (FK)' : 'Application join' }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Cardinality</mat-label>
+          <mat-select [value]="relationship.cardinality" (selectionChange)="facade.onCardinality($event.value)">
+            @for (value of facade.cardinalities; track value) {
+              <mat-option [value]="value">{{ value.replaceAll('_', ' ') }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Relationship name (optional)</mat-label>
+        <input matInput [value]="relationship.name ?? ''" (change)="facade.onRelationshipName($event)" />
+      </mat-form-field>
+    </div>
+  </app-collapsible-section>
+
+  @if (relationship.kind === 'APPLICATION') {
+    <app-collapsible-section title="Join behavior" icon="git-branch" [defaultOpen]="true">
+      <div class="sf-inspector-section">
+        <div class="sf-card info">
+          <app-icon name="info" [size]="14" />
+          <span>Dotted line — no foreign-key constraint is generated for this relationship.</span>
+        </div>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Join type</mat-label>
+          <mat-select [value]="relationship.joinType ?? 'INNER'" (selectionChange)="facade.onJoinType($event.value)">
+            @for (join of facade.joinTypes; track join) {
+              <mat-option [value]="join">{{ join }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+    </app-collapsible-section>
+  } @else {
+    <app-collapsible-section title="Constraint" icon="shield-check" [defaultOpen]="true">
+      <div class="sf-inspector-section">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Constraint name</mat-label>
+          <input matInput [value]="relationship.constraintName ?? ''" (change)="facade.onConstraintName($event)" />
+        </mat-form-field>
+        <div class="sf-field-grid">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>On delete</mat-label>
+            <mat-select [value]="relationship.onDelete ?? 'NO_ACTION'" (selectionChange)="facade.onReferential('onDelete', $event.value)">
+              @for (action of facade.actions; track action) {
+                <mat-option [value]="action">{{ action }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>On update</mat-label>
+            <mat-select [value]="relationship.onUpdate ?? 'NO_ACTION'" (selectionChange)="facade.onReferential('onUpdate', $event.value)">
+              @for (action of facade.actions; track action) {
+                <mat-option [value]="action">{{ action }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+        <div class="sf-check-row">
+          <span>Deferrable constraint</span>
+          <mat-checkbox [checked]="relationship.deferrable" (change)="facade.onDeferrable($event.checked)" />
+        </div>
+      </div>
+    </app-collapsible-section>
+  }
+
+  <app-collapsible-section title="Aliases" icon="braces" [defaultOpen]="false">
+    <div class="sf-inspector-section">
+      <div class="sf-field-grid">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Source alias</mat-label>
+          <input matInput [value]="relationship.sourceAlias ?? ''" (change)="facade.onSourceAlias($event)" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Target alias</mat-label>
+          <input matInput [value]="relationship.targetAlias ?? ''" (change)="facade.onTargetAlias($event)" />
+        </mat-form-field>
+      </div>
+    </div>
+  </app-collapsible-section>
+
+  <div class="sf-inspector-footer">
+    @if (confirmingDelete()) {
+      <div class="sf-card danger">
+        <strong>Delete this relationship?</strong>
+        <span>The tables and columns stay, only the join is removed. This can be undone with Ctrl+Z.</span>
+        <div class="action-grid">
+          <button type="button" class="sf-btn sm" (click)="cancelDelete()">Cancel</button>
+          <button type="button" class="sf-btn sm danger" (click)="deleteRelationship()">
+            <app-icon name="trash-2" [size]="12" /> Delete relationship
+          </button>
+        </div>
+      </div>
+    } @else {
+      <button type="button" class="sf-btn danger full" (click)="confirmDelete()">
+        <app-icon name="trash-2" [size]="13" /> Delete relationship
+      </button>
+    }
+  </div>
+}

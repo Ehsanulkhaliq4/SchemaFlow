@@ -58,6 +58,7 @@ export type RelationshipVisibility =
 export type DatabaseType = 'POSTGRESQL' | 'MYSQL';
 export type RelationshipKind = 'DATABASE' | 'APPLICATION';
 export type DatabaseTopology = 'SHARED' | 'DATABASE_PER_SERVICE';
+export type RelationshipRouteStyle = 'smart' | 'orthogonal' | 'straight';
 export type Cardinality =
   | 'ONE_TO_ONE'
   | 'ONE_TO_MANY'
@@ -176,6 +177,7 @@ export interface RelationshipVisualMeta {
   warning: string | null;
   metadata: Record<string, string>;
   routeVertices?: Array<{ x: number; y: number }>;
+  routeStyle?: RelationshipRouteStyle;
 }
 
 /** Extra keys are round-tripped through the schemaless backend canvas_state JSONB column. */

@@ -10,7 +10,6 @@ import {
   ViewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import 'monaco-editor/esm/vs/editor/contrib/suggest/browser/suggestController.js';
 import 'monaco-editor/esm/vs/editor/contrib/snippet/browser/snippetController2.js';
@@ -28,6 +27,7 @@ import type {
   DslSourceMap,
 } from '../../core/api/api.models';
 import { DiagramStore, type DiagramSelection } from '../../state/diagram.store';
+import { IconComponent } from '../../shared/ui/icon';
 import { parseDsl, semanticSignature, serializeDsl } from './dsl-parser';
 import { editorRangeFor, mapOffsetAfterEdit, minimalTextEdit } from './text-edits';
 
@@ -199,34 +199,34 @@ function registerLanguage(monaco: MonacoApi): void {
 /** Monaco-based DSL document editor with semantic validation and canvas navigation. */
 @Component({
   selector: 'app-dsl-editor',
-  imports: [MatButtonModule, MatIconModule, MatTooltipModule],
+  imports: [IconComponent, MatButtonModule, MatTooltipModule],
   template: `
     <div class="dsl-editor">
       <div class="editor-toolbar">
-        <mat-icon class="editor-file-icon">code</mat-icon>
+        <app-icon class="editor-file-icon" name="code" [size]="15" />
         <span class="editor-title">Schema DSL</span>
         <span class="status" [class.has-errors]="errorCount() > 0">
           {{ errorCount() }} error{{ errorCount() === 1 ? '' : 's' }} ·
           {{ warningCount() }} warning{{ warningCount() === 1 ? '' : 's' }}
         </span>
         <span class="spacer"></span>
-        <button mat-icon-button aria-label="Undo DSL edit" (click)="runAction('undo')" matTooltip="Undo (Ctrl+Z)"><mat-icon>undo</mat-icon></button>
-        <button mat-icon-button aria-label="Redo DSL edit" (click)="runAction('redo')" matTooltip="Redo (Ctrl+Y)"><mat-icon>redo</mat-icon></button>
-        <button mat-icon-button aria-label="Format DSL" (click)="format()" matTooltip="Format document (Shift+Alt+F)"><mat-icon>format_align_left</mat-icon></button>
-        <button mat-icon-button aria-label="Find in DSL" (click)="find()" matTooltip="Find (Ctrl+F)"><mat-icon>search</mat-icon></button>
-        <button mat-icon-button aria-label="Toggle line wrapping" [class.active]="wordWrap()" (click)="toggleWordWrap()" matTooltip="Toggle line wrapping"><mat-icon>wrap_text</mat-icon></button>
-        <button mat-icon-button aria-label="Decrease editor font size" (click)="adjustFontSize(-1)" matTooltip="Decrease font size"><mat-icon>zoom_out</mat-icon></button>
-        <button mat-icon-button aria-label="Increase editor font size" (click)="adjustFontSize(1)" matTooltip="Increase font size"><mat-icon>zoom_in</mat-icon></button>
-        <button mat-icon-button aria-label="Validate DSL" (click)="validate()" matTooltip="Validate and sync to canvas"><mat-icon>check_circle</mat-icon></button>
-        <button mat-icon-button aria-label="Regenerate DSL from canvas" (click)="resetDocument()" matTooltip="Regenerate DSL from canvas"><mat-icon>restart_alt</mat-icon></button>
+        <button mat-icon-button aria-label="Undo DSL edit" (click)="runAction('undo')" matTooltip="Undo (Ctrl+Z)"><app-icon name="undo-2" [size]="15" /></button>
+        <button mat-icon-button aria-label="Redo DSL edit" (click)="runAction('redo')" matTooltip="Redo (Ctrl+Y)"><app-icon name="redo-2" [size]="15" /></button>
+        <button mat-icon-button aria-label="Format DSL" (click)="format()" matTooltip="Format document (Shift+Alt+F)"><app-icon name="align-left" [size]="15" /></button>
+        <button mat-icon-button aria-label="Find in DSL" (click)="find()" matTooltip="Find (Ctrl+F)"><app-icon name="search" [size]="15" /></button>
+        <button mat-icon-button aria-label="Toggle line wrapping" [class.active]="wordWrap()" (click)="toggleWordWrap()" matTooltip="Toggle line wrapping"><app-icon name="wrap-text" [size]="15" /></button>
+        <button mat-icon-button aria-label="Decrease editor font size" (click)="adjustFontSize(-1)" matTooltip="Decrease font size"><app-icon name="zoom-out" [size]="15" /></button>
+        <button mat-icon-button aria-label="Increase editor font size" (click)="adjustFontSize(1)" matTooltip="Increase font size"><app-icon name="zoom-in" [size]="15" /></button>
+        <button mat-icon-button aria-label="Validate DSL" (click)="validate()" matTooltip="Validate and sync to canvas"><app-icon name="shield-check" [size]="15" /></button>
+        <button mat-icon-button aria-label="Regenerate DSL from canvas" (click)="resetDocument()" matTooltip="Regenerate DSL from canvas"><app-icon name="rotate-ccw" [size]="15" /></button>
       </div>
       <div class="editor-body">
         @if (loading()) {
-          <div class="loading"><mat-icon>hourglass_top</mat-icon> Loading Monaco editor…</div>
+          <div class="loading"><app-icon name="hourglass" [size]="15" /> Loading Monaco editor…</div>
         }
         @if (editorError(); as error) {
           <div class="editor-error" role="alert">
-            <mat-icon>error_outline</mat-icon>
+            <app-icon name="circle-alert" [size]="30" />
             <span>{{ error }}</span>
             <button mat-button (click)="retryInitialization()">Retry</button>
           </div>
@@ -247,7 +247,19 @@ function registerLanguage(monaco: MonacoApi): void {
       }
       <div class="editor-statusbar" [class.invalid]="syncState() === 'invalid'">
         <span class="sync-indicator">
-          <mat-icon>{{ syncState() === 'syncing' ? 'sync' : syncState() === 'invalid' ? 'warning' : syncState() === 'unavailable' ? 'error' : 'check_circle' }}</mat-icon>
+          <app-icon
+            [name]="
+              syncState() === 'syncing'
+                ? 'loader-circle'
+                : syncState() === 'invalid'
+                  ? 'triangle-alert'
+                  : syncState() === 'unavailable'
+                    ? 'circle-alert'
+                    : 'circle-check'
+            "
+            [size]="12"
+            [spin]="syncState() === 'syncing'"
+          />
           {{ syncLabel() }}
         </span>
         <span class="status-spacer"></span>
@@ -270,7 +282,7 @@ function registerLanguage(monaco: MonacoApi): void {
       flex: 0 0 42px;
       display: flex;
       align-items: center;
-      gap: 3px;
+      gap: 2px;
       padding: 0 8px;
       border-bottom: 1px solid var(--app-border);
       background: var(--app-surface);
@@ -283,13 +295,13 @@ function registerLanguage(monaco: MonacoApi): void {
     .status { flex: 0 0 auto; margin-left: 4px; color: var(--app-muted); font-size: 10px; white-space: nowrap; }
     .status.has-errors { color: var(--app-danger); }
     .spacer { flex: 1 0 4px; }
-    .editor-toolbar button { flex: 0 0 32px; width: 32px; height: 32px; color: var(--app-text); }
+    .editor-toolbar button { flex: 0 0 30px; width: 30px; height: 30px; color: var(--app-text); }
     .editor-toolbar button:hover, .editor-toolbar button.active { color: var(--app-primary); background: var(--app-primary-soft); }
     .editor-body { position: relative; flex: 1 1 auto; min-height: 0; background: var(--app-surface); }
     .monaco-host { position: absolute; inset: 0; pointer-events: auto; }
     .loading { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--app-surface); color: var(--app-muted); pointer-events: none; }
     .editor-error { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; background: var(--app-surface); color: var(--app-danger); text-align: center; }
-    .editor-error mat-icon { width: 32px; height: 32px; font-size: 32px; }
+    .editor-error app-icon { color: inherit; }
     .diagnostics { flex: 0 0 auto; max-height: 116px; overflow-y: auto; border-top: 1px solid var(--app-border); background: var(--app-surface-soft); }
     .diagnostic { display: flex; gap: 8px; width: 100%; padding: 5px 10px; border: 0; background: transparent; color: var(--app-ink); text-align: left; font-size: 10px; cursor: pointer; }
     .diagnostic:hover { background: var(--app-primary-soft); }
@@ -298,7 +310,7 @@ function registerLanguage(monaco: MonacoApi): void {
     .diagnostic .message { color: var(--app-muted); }
     .editor-statusbar { flex: 0 0 26px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-top: 1px solid var(--app-border); background: var(--app-surface-soft); color: var(--app-muted); font-size: 10px; }
     .sync-indicator { display: inline-flex; align-items: center; gap: 4px; color: var(--app-success); white-space: nowrap; }
-    .sync-indicator mat-icon { width: 14px; height: 14px; font-size: 14px; }
+    .sync-indicator app-icon { width: 14px; height: 14px; font-size: 14px; }
     .editor-statusbar.invalid .sync-indicator { color: var(--app-warning); }
     .status-spacer { flex: 1; }
     .status-divider { height: 12px; border-left: 1px solid var(--app-border-strong); }

@@ -1,0 +1,148 @@
+@if (facade.store.selectedColumn(); as column) {
+  <div class="sf-inspector-head">
+    <span class="sf-inspector-icon violet"><app-icon name="key" [size]="17" /></span>
+    <div class="sf-inspector-titles">
+      <h2>{{ column.name }}</h2>
+      <p>{{ facade.selectedColumnTable() }} · {{ column.dataType }}</p>
+      <div class="sf-inspector-badges">
+        @if (column.primaryKey) {
+          <span class="sf-badge amber">Primary key</span>
+        }
+        @if (facade.hasColumnProperty('foreignKey')) {
+          <span class="sf-badge blue">Foreign key</span>
+        }
+        @if (column.unique && !column.primaryKey) {
+          <span class="sf-badge violet">Unique</span>
+        }
+        <span class="sf-badge" [class.slate]="!column.nullable" [class.green]="column.nullable">
+          {{ column.nullable ? 'Nullable' : 'Not null' }}
+        </span>
+        @if (column.identity) {
+          <span class="sf-badge cyan">Identity</span>
+        }
+      </div>
+    </div>
+    <button type="button" class="sf-icon-btn" (click)="facade.editTableFromColumn()" matTooltip="Back to table" aria-label="Back to table">
+      <app-icon name="arrow-left" [size]="15" />
+    </button>
+  </div>
+
+  <app-collapsible-section title="Definition" icon="type" [defaultOpen]="true">
+    <div class="sf-inspector-section">
+      <div class="sf-field-grid">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Column name</mat-label>
+          <input matInput [value]="column.name" (change)="facade.onColumnName($event)" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Data type</mat-label>
+          <input
+            matInput
+            [value]="column.dataType"
+            [matAutocomplete]="dataTypeAutocomplete"
+            (change)="facade.onColumnDataType($event)"
+          />
+          <mat-autocomplete #dataTypeAutocomplete="matAutocomplete" (optionSelected)="facade.onDataTypeSelected($event.option.value)">
+            @for (type of facade.dataTypes; track type) {
+              <mat-option [value]="type">{{ type }}</mat-option>
+            }
+          </mat-autocomplete>
+        </mat-form-field>
+      </div>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Column properties</mat-label>
+        <mat-select multiple [value]="facade.selectedColumnProperties()" (selectionChange)="facade.onColumnProperties($event.value)">
+          @for (property of facade.columnPropertyOptions; track property.value) {
+            <mat-option [value]="property.value">{{ property.label }}</mat-option>
+          }
+        </mat-select>
+        <mat-hint>Select multiple properties; remove them from the chips below.</mat-hint>
+      </mat-form-field>
+
+      <div class="property-chips">
+        @for (property of facade.selectedColumnProperties(); track property) {
+          <button
+            type="button"
+            class="property-chip"
+            [title]="'Remove ' + facade.columnPropertyLabel(property)"
+            (click)="facade.removeColumnProperty(property)"
+          >
+            {{ facade.columnPropertyLabel(property) }}
+            <app-icon name="x" [size]="10" />
+          </button>
+        } @empty {
+          <span class="muted-note">No properties assigned</span>
+        }
+      </div>
+
+      @if (facade.hasColumnProperty('foreignKey')) {
+        <div class="property-fields">
+          <span class="group-label">References another table</span>
+          <div class="sf-field-grid">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Referenced table</mat-label>
+              <mat-select [value]="facade.foreignKeyTableId() ?? ''" (selectionChange)="facade.onForeignKeyTable($event.value)">
+                <mat-option value="">Not set</mat-option>
+                @for (table of facade.store.document()?.tables ?? []; track table.id) {
+                  <mat-option [value]="table.id">{{ table.name }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Referenced column</mat-label>
+              <mat-select [value]="facade.foreignKeyColumnId() ?? ''" (selectionChange)="facade.onForeignKeyColumn($event.value)">
+                <mat-option value="">Not set</mat-option>
+                @for (refColumn of facade.referencedColumns(); track refColumn.id) {
+                  <mat-option [value]="refColumn.id">{{ refColumn.name }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          </div>
+        </div>
+      }
+
+      @if (facade.hasColumnProperty('default')) {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Default expression</mat-label>
+          <input matInput [value]="column.defaultValue ?? ''" (change)="facade.onColumnDefault($event)" />
+        </mat-form-field>
+      }
+      @if (facade.hasColumnProperty('comment')) {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Comment / description</mat-label>
+          <input matInput [value]="column.comment ?? ''" (change)="facade.onColumnComment($event)" />
+        </mat-form-field>
+      }
+    </div>
+  </app-collapsible-section>
+
+  <app-collapsible-section title="Metadata" icon="braces" [defaultOpen]="false">
+    <div class="sf-inspector-section">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Metadata (JSON object)</mat-label>
+        <input matInput [value]="facade.columnMetadataText()" (change)="facade.onColumnMetadata($event)" />
+        <mat-hint>Additional column metadata, stored as key/value strings.</mat-hint>
+      </mat-form-field>
+    </div>
+  </app-collapsible-section>
+
+  <div class="sf-inspector-footer">
+    @if (confirmingDelete()) {
+      <div class="sf-card danger">
+        <strong>Delete “{{ column.name }}”?</strong>
+        <span>The column and every relationship endpoint using it will be removed.</span>
+        <div class="action-grid">
+          <button type="button" class="sf-btn sm" (click)="cancelDelete()">Cancel</button>
+          <button type="button" class="sf-btn sm danger" (click)="deleteColumn()">
+            <app-icon name="trash-2" [size]="12" /> Delete column
+          </button>
+        </div>
+      </div>
+    } @else {
+      <button type="button" class="sf-btn danger full" (click)="confirmDelete()">
+        <app-icon name="trash-2" [size]="13" /> Delete column
+      </button>
+    }
+  </div>
+}

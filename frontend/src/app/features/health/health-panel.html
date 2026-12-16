@@ -1,15 +1,58 @@
 <div class="health-panel">
-  @if (store.loading()) {
-    <mat-spinner diameter="20" />
-    <span>Checking API and database…</span>
+  <div class="health-head">
+    <span class="health-title">
+      <app-icon name="server" [size]="13" />
+      API &amp; database
+    </span>
+    <button
+      type="button"
+      class="sf-icon-btn sm"
+      (click)="store.refresh()"
+      [disabled]="store.loading()"
+      matTooltip="Refresh health check"
+      aria-label="Refresh API health"
+    >
+      <app-icon name="refresh-cw" [size]="12" [spin]="store.loading()" />
+    </button>
+  </div>
+
+  @if (store.loading() && !store.health()) {
+    <div class="health-loading" role="status">
+      <app-icon name="loader-circle" [size]="14" [spin]="true" />
+      <span>Checking API and database…</span>
+    </div>
   } @else if (store.error()) {
-    <span class="badge badge-down">API UNREACHABLE</span>
-    <span class="health-error">{{ store.error() }}</span>
+    <div class="health-error">
+      <span class="sf-badge red">
+        <app-icon name="circle-x" [size]="11" /> API unreachable
+      </span>
+      <span class="error-text">{{ store.error() }}</span>
+    </div>
   } @else if (store.health(); as health) {
-    <span class="badge" [class.badge-down]="health.status !== 'UP'">{{ health.status }}</span>
-    <span>Database: <strong>{{ health.database }}</strong></span>
-    <span>Service: {{ health.application }} v{{ health.version }}</span>
-    <span class="checked-at">Checked {{ health.checkedAt | date: 'HH:mm:ss' }}</span>
+    <div class="health-rows">
+      <div class="sf-kv-row">
+        <span>Status</span>
+        <span class="sf-badge" [class.green]="health.status === 'UP'" [class.red]="health.status !== 'UP'">
+          {{ health.status }}
+        </span>
+      </div>
+      <div class="sf-kv-row">
+        <span>Database</span>
+        <strong>{{ health.database }}</strong>
+      </div>
+      <div class="sf-kv-row">
+        <span>Service</span>
+        <code>{{ health.application }} v{{ health.version }}</code>
+      </div>
+      <div class="sf-kv-row">
+        <span>Checked</span>
+        <span class="checked-at">{{ health.checkedAt | date: 'HH:mm:ss' }}</span>
+      </div>
+    </div>
+  } @else {
+    <div class="health-loading">
+      <app-icon name="activity" [size]="14" />
+      <span>No health data yet.</span>
+    </div>
   }
-  <button mat-button type="button" (click)="store.refresh()">Refresh</button>
 </div>

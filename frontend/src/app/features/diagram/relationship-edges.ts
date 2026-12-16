@@ -1,10 +1,69 @@
 import type {
+  Cardinality,
   DiagramDocumentDto,
   RelationshipDto,
   RelationshipKind,
+  RelationshipRouteStyle,
 } from '../../core/api/api.models';
 
 export type RelationshipVisibility = 'DATABASE_ONLY' | 'APPLICATION_ONLY' | 'ALL';
+
+export const RELATIONSHIP_DATABASE_COLOR = '#2563eb';
+export const RELATIONSHIP_APPLICATION_COLOR = '#d97706';
+
+/** Default route style used when a relationship has no explicit visual preference. */
+export const DEFAULT_RELATIONSHIP_ROUTE_STYLE: RelationshipRouteStyle = 'smart';
+
+export interface RelationshipRoutingConfig {
+  router: { name: string; args: Record<string, unknown> };
+  connector: { name: string; args: Record<string, unknown> };
+}
+
+export function relationshipRouteStyle(
+  style: RelationshipRouteStyle | null | undefined,
+): RelationshipRouteStyle {
+  return style === 'orthogonal' || style === 'straight' || style === 'smart'
+    ? style
+    : DEFAULT_RELATIONSHIP_ROUTE_STYLE;
+}
+
+/**
+ * Smart mode uses X6's manhattan router with the terminal entity cards excluded
+ * from obstacles (their ports sit on the card boundary) and padding so routes
+ * travel around other tables instead of through them.
+ */
+export function relationshipRoutingConfig(
+  style: RelationshipRouteStyle | null | undefined,
+): RelationshipRoutingConfig {
+  switch (relationshipRouteStyle(style)) {
+    case 'orthogonal':
+      return {
+        router: { name: 'orth', args: { padding: 20 } },
+        connector: { name: 'rounded', args: { radius: 8 } },
+      };
+    case 'straight':
+      return {
+        router: { name: 'normal', args: {} },
+        connector: { name: 'normal', args: {} },
+      };
+    case 'smart':
+    default:
+      return {
+        router: {
+          name: 'manhattan',
+          args: {
+            padding: 24,
+            step: 10,
+            snapToGrid: true,
+            excludeTerminals: ['source', 'target'],
+            startDirections: ['right', 'top', 'bottom', 'left'],
+            endDirections: ['left', 'top', 'bottom', 'right'],
+          },
+        },
+        connector: { name: 'rounded', args: { radius: 8 } },
+      };
+  }
+}
 
 /**
  * The only description of a rendered relationship edge. IDs come straight from
@@ -20,6 +79,7 @@ export interface RelationshipEdgeSpec {
   label: string;
   color: string;
   vertices: Array<{ x: number; y: number }>;
+  routeStyle: RelationshipRouteStyle;
 }
 
 export function relationshipIdsForMovedTables(
@@ -86,21 +146,40 @@ export function canonicalRelationshipKey(relationship: ConnectionFields): string
 
 export function relationshipColor(relationship: RelationshipDto): string {
   // Database FKs are solid blue; application joins are amber and dashed.
-  return relationship.kind === 'DATABASE' ? '#3f51b5' : '#f59e0b';
+  return relationship.kind === 'DATABASE'
+    ? RELATIONSHIP_DATABASE_COLOR
+    : RELATIONSHIP_APPLICATION_COLOR;
 }
 
 export function relationshipStrokeDasharray(kind: RelationshipKind): string {
   return kind === 'APPLICATION' ? '6 5' : 'none';
 }
 
+/** Compact cardinality glyph shown on every connector label. */
+export function relationshipCardinalitySymbol(cardinality: Cardinality): string {
+  switch (cardinality) {
+    case 'ONE_TO_ONE':
+      return '1:1';
+    case 'MANY_TO_MANY':
+      return 'N:M';
+    case 'ONE_TO_MANY':
+    case 'MANY_TO_ONE':
+    default:
+      return '1:N';
+  }
+}
+
 export function relationshipLabel(
   relationship: RelationshipDto,
   warning: string | null = null,
 ): string {
-  if (relationship.kind === 'APPLICATION') {
-    return `APPLICATION JOIN${warning ? ' ⚠' : ''}`;
-  }
-  return `${relationship.name ?? relationship.cardinality.replaceAll('_', ' ').toLowerCase()}${warning ? ' ⚠' : ''}`;
+  const symbol = relationshipCardinalitySymbol(relationship.cardinality);
+  const name = relationship.name?.trim();
+  const base =
+    relationship.kind === 'APPLICATION'
+      ? `${symbol} · ${name || 'APP JOIN'}`
+      : `${symbol}${name ? ` · ${name}` : ''}`;
+  return `${base}${warning ? ' ⚠' : ''}`;
 }
 
 /**
@@ -242,6 +321,9 @@ export function relationshipEdgeSpecs(
       ),
       color: relationshipColor(relationship),
       vertices: document.canvas.relationshipMeta?.[relationship.id]?.routeVertices ?? [],
+      routeStyle: relationshipRouteStyle(
+        document.canvas.relationshipMeta?.[relationship.id]?.routeStyle,
+      ),
     }));
 }
 

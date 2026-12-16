@@ -1,0 +1,98 @@
+<div class="sf-inspector-head">
+  <span class="sf-inspector-icon"><app-icon name="sliders-horizontal" [size]="17" /></span>
+  <div class="sf-inspector-titles">
+    <h2>Inspector</h2>
+    <p>{{ store.hasDocument() ? 'Select an element to edit its properties' : 'No diagram open' }}</p>
+  </div>
+</div>
+
+@if (store.hasDocument()) {
+  <div class="empty-body">
+    <div class="stats-grid" aria-label="Document totals">
+      <div class="stat-card">
+        <app-icon name="table-2" [size]="15" />
+        <b class="sf-mono">{{ tableCount() }}</b>
+        <span>Tables</span>
+      </div>
+      <div class="stat-card">
+        <app-icon name="hash" [size]="15" />
+        <b class="sf-mono">{{ columnCount() }}</b>
+        <span>Columns</span>
+      </div>
+      <div class="stat-card">
+        <app-icon name="git-branch" [size]="15" />
+        <b class="sf-mono">{{ relationshipCount() }}</b>
+        <span>Relationships</span>
+      </div>
+      <div class="stat-card">
+        <app-icon name="layers" [size]="15" />
+        <b class="sf-mono">{{ store.serviceGroups().length }}</b>
+        <span>Services</span>
+      </div>
+    </div>
+
+    @if (errorCount() > 0 || warningCount() > 0) {
+      <div class="sf-card warning">
+        <strong>DSL validation</strong>
+        <span>
+          {{ errorCount() }} error{{ errorCount() === 1 ? '' : 's' }} ·
+          {{ warningCount() }} warning{{ warningCount() === 1 ? '' : 's' }}. Use the validation
+          control in the navbar to review and sync.
+        </span>
+      </div>
+    }
+
+    @if (quickTables().length > 0) {
+      <section class="empty-section">
+        <header>
+          <span>Quick access</span>
+          <small class="sf-mono">{{ tableCount() }} tables</small>
+        </header>
+        <div class="sf-list">
+          @for (table of quickTables(); track table.id) {
+            <div class="sf-list-row">
+              <button type="button" class="sf-list-main" (click)="selectTable(table.id)">
+                <app-icon name="table-2" [size]="13" />
+                <span class="name">{{ table.name }}</span>
+                <span class="meta">{{ table.columns.length }} col</span>
+              </button>
+            </div>
+          }
+        </div>
+        @if (remainingTables() > 0) {
+          <span class="more-note">and {{ remainingTables() }} more in the explorer / canvas</span>
+        }
+      </section>
+    }
+
+    <section class="empty-section">
+      <header><span>Selection guide</span></header>
+      <div class="sf-card">
+        <div class="legend-row"><i class="line solid"></i><span>Database foreign-key constraint</span></div>
+        <div class="legend-row"><i class="line dashed"></i><span>Application join, no FK generated</span></div>
+      </div>
+    </section>
+
+    <section class="empty-section">
+      <header><span>Keyboard</span></header>
+      <div class="shortcut-grid">
+        <span><kbd class="sf-kbd">Ctrl</kbd><kbd class="sf-kbd">S</kbd> Save</span>
+        <span><kbd class="sf-kbd">Ctrl</kbd><kbd class="sf-kbd">Z</kbd> Undo</span>
+        <span><kbd class="sf-kbd">Del</kbd> Delete selection</span>
+        <span><kbd class="sf-kbd">H</kbd> Pan canvas</span>
+      </div>
+    </section>
+  </div>
+} @else {
+  <div class="empty-body">
+    <div class="sf-empty tall">
+      <app-icon name="mouse-pointer-2" [size]="26" />
+      <strong>Nothing selected</strong>
+      <span>Open a diagram from the explorer, then select a table, column, relationship, service group or annotation to edit it here.</span>
+    </div>
+    <div class="sf-card info">
+      <app-icon name="info" [size]="14" />
+      <span>The inspector stays synchronized with the DSL editor and the canvas in both directions.</span>
+    </div>
+  </div>
+}

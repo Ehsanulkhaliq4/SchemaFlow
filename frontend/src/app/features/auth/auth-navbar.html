@@ -1,0 +1,29 @@
+<header class="auth-nav">
+  <a class="auth-brand" routerLink="/login" aria-label="SchemaFlow sign in">
+    <span class="brand-mark"><app-icon name="workflow" [size]="19" [strokeWidth]="2" /></span>
+    <span class="brand-copy">
+      <strong>SchemaFlow</strong>
+      <small>Design Studio</small>
+    </span>
+  </a>
+
+  <nav class="auth-links" aria-label="Account navigation">
+    <a
+      routerLink="/login"
+      class="auth-link"
+      [class.active]="active() === 'login'"
+      [attr.aria-current]="active() === 'login' ? 'page' : null"
+    >
+      Sign in
+    </a>
+    <a
+      routerLink="/register"
+      class="sf-btn primary auth-cta"
+      [class.active]="active() === 'register'"
+      [attr.aria-current]="active() === 'register' ? 'page' : null"
+    >
+      Create account
+      <app-icon name="arrow-right" [size]="13" />
+    </a>
+  </nav>
+</header>

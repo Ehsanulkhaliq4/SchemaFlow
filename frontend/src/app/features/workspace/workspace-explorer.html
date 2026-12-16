@@ -1,0 +1,331 @@
+<aside class="explorer" aria-label="Workspace explorer">
+  <header class="explorer-head">
+    <div class="head-copy">
+      <span class="eyebrow">Workspace</span>
+      <h1>Explorer</h1>
+    </div>
+    <div class="head-actions">
+      <button
+        type="button"
+        class="sf-icon-btn"
+        (click)="newProjectRequest.emit()"
+        matTooltip="New project"
+        aria-label="New project"
+      >
+        <app-icon name="folder-plus" [size]="16" />
+      </button>
+      <button
+        type="button"
+        class="sf-icon-btn"
+        (click)="newDiagramRequest.emit()"
+        [disabled]="!projects.activeProjectId()"
+        matTooltip="New diagram"
+        aria-label="New diagram"
+      >
+        <app-icon name="file-plus" [size]="16" />
+      </button>
+      <button
+        type="button"
+        class="sf-icon-btn"
+        (click)="ui.toggleLeftSidebar()"
+        matTooltip="Collapse explorer"
+        aria-label="Collapse explorer"
+      >
+        <app-icon name="panel-left-close" [size]="16" />
+      </button>
+    </div>
+  </header>
+
+  <div class="explorer-stats" aria-label="Diagram summary">
+    <div class="stat">
+      <app-icon name="table-2" [size]="13" />
+      <b class="sf-mono">{{ tableCount() }}</b>
+      <span>Tables</span>
+    </div>
+    <div class="stat">
+      <app-icon name="hash" [size]="13" />
+      <b class="sf-mono">{{ columnCount() }}</b>
+      <span>Columns</span>
+    </div>
+    <div class="stat">
+      <app-icon name="link-2" [size]="13" />
+      <b class="sf-mono">{{ relationshipCount() }}</b>
+      <span>Links</span>
+    </div>
+    <div class="stat">
+      <app-icon name="layers" [size]="13" />
+      <b class="sf-mono">{{ diagram.serviceGroups().length }}</b>
+      <span>Services</span>
+    </div>
+  </div>
+
+  <div class="explorer-filter">
+    <app-icon name="search" [size]="14" />
+    <input
+      type="search"
+      placeholder="Filter projects, diagrams, services…"
+      aria-label="Filter explorer items"
+      [value]="filter()"
+      (input)="onFilter($event)"
+    />
+    @if (filter()) {
+      <button type="button" class="sf-icon-btn sm" (click)="clearFilter()" matTooltip="Clear filter" aria-label="Clear explorer filter">
+        <app-icon name="x" [size]="12" />
+      </button>
+    }
+  </div>
+
+  <div class="explorer-scroll">
+    <app-collapsible-section
+      title="Projects"
+      icon="folder-tree"
+      [count]="projects.projects().length"
+      [defaultOpen]="true"
+    >
+      @if (projects.loading() && projects.projects().length === 0) {
+        <div class="loading-state" role="status">
+          <app-icon name="loader-circle" [size]="16" [spin]="true" />
+          <span>Loading workspace…</span>
+        </div>
+      } @else if (projects.error() && projects.projects().length === 0) {
+        <div class="sf-card danger">
+          <span>{{ projects.error() }}</span>
+          <button type="button" class="sf-btn sm" (click)="projects.load()">
+            <app-icon name="refresh-cw" [size]="12" /> Retry
+          </button>
+        </div>
+      } @else if (projects.projects().length === 0) {
+        <div class="sf-empty">
+          <app-icon name="folder-tree" [size]="22" />
+          <strong>No projects yet</strong>
+          <span>Create a project to start modeling your schema.</span>
+          <button type="button" class="sf-btn primary sm" (click)="newProjectRequest.emit()">
+            <app-icon name="folder-plus" [size]="13" /> New project
+          </button>
+        </div>
+      } @else if (filteredProjects().length === 0) {
+        <div class="sf-empty">
+          <app-icon name="filter" [size]="20" />
+          <strong>No matches</strong>
+          <span>Nothing matches “{{ filter() }}”.</span>
+          <button type="button" class="sf-btn sm" (click)="clearFilter()">Clear filter</button>
+        </div>
+      } @else {
+        @for (group of filteredProjects(); track group.project.id) {
+          <div class="project-block" [class.active]="projects.activeProjectId() === group.project.id">
+            <div class="project-row">
+              <button
+                type="button"
+                class="sf-icon-btn sm project-chevron"
+                [class.collapsed]="isProjectCollapsed(group.project.id)"
+                (click)="toggleProject(group.project.id)"
+                [matTooltip]="isProjectCollapsed(group.project.id) ? 'Expand diagrams' : 'Collapse diagrams'"
+                [attr.aria-label]="(isProjectCollapsed(group.project.id) ? 'Expand ' : 'Collapse ') + group.project.name"
+              >
+                <app-icon name="chevron-down" [size]="13" />
+              </button>
+              <button
+                type="button"
+                class="project-name"
+                (click)="selectProject(group.project)"
+                [matTooltip]="group.project.description ?? group.project.name"
+              >
+                <app-icon name="folder" [size]="15" />
+                <span class="sf-truncate">{{ group.project.name }}</span>
+                <span class="count-pill sf-mono">{{ diagramCount(group.project.id) }}</span>
+              </button>
+              <div class="row-actions">
+                <button
+                  type="button"
+                  class="sf-icon-btn sm"
+                  (click)="renameProjectRequest.emit(group.project)"
+                  matTooltip="Rename project"
+                  aria-label="Rename project"
+                >
+                  <app-icon name="pencil" [size]="13" />
+                </button>
+                <button
+                  type="button"
+                  class="sf-icon-btn sm danger"
+                  (click)="deleteProjectRequest.emit(group.project)"
+                  matTooltip="Delete project"
+                  aria-label="Delete project"
+                >
+                  <app-icon name="trash-2" [size]="13" />
+                </button>
+              </div>
+            </div>
+
+            @if (!isProjectCollapsed(group.project.id)) {
+              <div class="diagram-list">
+                @for (summary of group.diagrams; track summary.id) {
+                  <div class="diagram-row" [class.active]="projects.activeDiagramId() === summary.id">
+                    <button
+                      type="button"
+                      class="diagram-name"
+                      (click)="openDiagramRequest.emit(summary)"
+                      [matTooltip]="summary.description ?? summary.name"
+                    >
+                      <app-icon name="file-code-2" [size]="14" />
+                      <span class="sf-truncate">{{ summary.name }}</span>
+                      <span class="sf-badge mono slate">r{{ summary.revision }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="sf-icon-btn sm danger row-delete"
+                      (click)="deleteDiagramRequest.emit(summary)"
+                      matTooltip="Delete diagram"
+                      aria-label="Delete diagram"
+                    >
+                      <app-icon name="trash-2" [size]="13" />
+                    </button>
+                  </div>
+                } @empty {
+                  <div class="inline-empty">
+                    No diagrams in this project.
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        }
+      }
+    </app-collapsible-section>
+
+    <app-collapsible-section
+      title="Service groups"
+      icon="layers"
+      [count]="filteredServices().length"
+      [defaultOpen]="true"
+    >
+      @if (!diagram.hasDocument()) {
+        <div class="sf-empty compact">
+          <app-icon name="layers" [size]="18" />
+          <span>Open a diagram to inspect its service groups.</span>
+        </div>
+      } @else if (diagram.serviceGroups().length === 0) {
+        <div class="sf-empty compact">
+          <app-icon name="layers" [size]="18" />
+          <span>No service groups yet. Add one from the canvas toolbar.</span>
+        </div>
+      } @else if (filteredServices().length === 0) {
+        <div class="inline-empty">No services match “{{ filter() }}”.</div>
+      } @else {
+        <div class="service-list">
+          @for (service of filteredServices(); track service.id) {
+            <div
+              class="service-row"
+              [class.hidden]="isServiceHidden(service.id)"
+              [class.selected]="isServiceSelected(service.id)"
+            >
+              <button
+                type="button"
+                class="service-name"
+                (click)="focusService(service)"
+                [matTooltip]="serviceDescription(service)"
+              >
+                <span class="service-dot" [style.background]="service.color"></span>
+                <span class="sf-truncate">{{ service.name }}</span>
+                <span class="count-pill sf-mono">{{ service.tableIds.length }}</span>
+              </button>
+              <div class="row-actions">
+                <button
+                  type="button"
+                  class="sf-icon-btn sm"
+                  (click)="diagram.toggleServiceGroup(service.id)"
+                  [matTooltip]="service.collapsed ? 'Expand service group' : 'Collapse service group'"
+                  [attr.aria-label]="(service.collapsed ? 'Expand ' : 'Collapse ') + service.name"
+                >
+                  <app-icon [name]="service.collapsed ? 'chevron-right' : 'chevron-down'" [size]="13" />
+                </button>
+                <button
+                  type="button"
+                  class="sf-icon-btn sm"
+                  [class.active]="isServiceHidden(service.id)"
+                  (click)="toggleServiceVisibility(service.id)"
+                  [matTooltip]="isServiceHidden(service.id) ? 'Show service on canvas' : 'Hide service on canvas'"
+                  [attr.aria-label]="(isServiceHidden(service.id) ? 'Show ' : 'Hide ') + service.name"
+                >
+                  <app-icon [name]="isServiceHidden(service.id) ? 'eye-off' : 'eye'" [size]="13" />
+                </button>
+              </div>
+            </div>
+          }
+        </div>
+        @if (hiddenCount() > 0) {
+          <button type="button" class="sf-btn ghost sm full show-all" (click)="ui.clearServiceVisibility()">
+            <app-icon name="eye" [size]="13" /> Show all services ({{ hiddenCount() }} hidden)
+          </button>
+        }
+      }
+    </app-collapsible-section>
+
+    <app-collapsible-section
+      title="Relationships"
+      icon="link-2"
+      [count]="relationshipCount()"
+      [defaultOpen]="true"
+    >
+      <div class="visibility-options" role="group" aria-label="Relationship visibility">
+        <button
+          type="button"
+          [class.active]="ui.relationshipVisibility() === 'DATABASE_ONLY'"
+          (click)="ui.setRelationshipVisibility('DATABASE_ONLY')"
+          matTooltip="Show only database foreign-key relationships"
+        >
+          <app-icon name="database" [size]="15" />
+          <span class="vis-copy">
+            <strong>Database only</strong>
+            <small>Solid FK constraints</small>
+          </span>
+          <span class="count-pill sf-mono">{{ databaseRelationshipCount() }}</span>
+          @if (ui.relationshipVisibility() === 'DATABASE_ONLY') {
+            <app-icon class="check" name="check" [size]="13" />
+          }
+        </button>
+        <button
+          type="button"
+          [class.active]="ui.relationshipVisibility() === 'APPLICATION_ONLY'"
+          (click)="ui.setRelationshipVisibility('APPLICATION_ONLY')"
+          matTooltip="Show only application-level joins"
+        >
+          <app-icon name="git-branch" [size]="15" />
+          <span class="vis-copy">
+            <strong>Application only</strong>
+            <small>Dotted joins, no FK</small>
+          </span>
+          <span class="count-pill sf-mono">{{ applicationRelationshipCount() }}</span>
+          @if (ui.relationshipVisibility() === 'APPLICATION_ONLY') {
+            <app-icon class="check" name="check" [size]="13" />
+          }
+        </button>
+        <button
+          type="button"
+          [class.active]="ui.relationshipVisibility() === 'ALL'"
+          (click)="ui.setRelationshipVisibility('ALL')"
+          matTooltip="Show every relationship"
+        >
+          <app-icon name="link-2" [size]="15" />
+          <span class="vis-copy">
+            <strong>All relationships</strong>
+            <small>Database and application</small>
+          </span>
+          <span class="count-pill sf-mono">{{ relationshipCount() }}</span>
+          @if (ui.relationshipVisibility() === 'ALL') {
+            <app-icon class="check" name="check" [size]="13" />
+          }
+        </button>
+      </div>
+    </app-collapsible-section>
+
+    <app-collapsible-section title="System" icon="activity" [defaultOpen]="false">
+      <app-health-panel />
+    </app-collapsible-section>
+  </div>
+
+  <footer class="explorer-foot">
+    <span><kbd class="sf-kbd">Ctrl</kbd><kbd class="sf-kbd">S</kbd> Save</span>
+    <span><kbd class="sf-kbd">/</kbd> Search</span>
+    <span><kbd class="sf-kbd">Esc</kbd> Clear</span>
+  </footer>
+</aside>

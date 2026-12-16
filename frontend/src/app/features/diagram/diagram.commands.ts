@@ -9,6 +9,7 @@ import type {
   DslDiagnostic,
   RelationshipDto,
   RelationshipKind,
+  RelationshipRouteStyle,
   RelationshipVisualMeta,
   ReferentialAction,
   ServiceMeta,
@@ -1166,6 +1167,38 @@ export function updateRelationshipRoute(
           ...relationshipMeta(document, relationship),
           ...current,
           routeVertices: vertices,
+        },
+      },
+    },
+  };
+}
+
+export function updateRelationshipRouteStyle(
+  document: DiagramDocumentDto,
+  id: string,
+  routeStyle: RelationshipRouteStyle,
+): DiagramDocumentDto {
+  const relationship = document.relationships.find((item) => item.id === id);
+  if (
+    !relationship ||
+    (routeStyle !== 'smart' && routeStyle !== 'orthogonal' && routeStyle !== 'straight')
+  ) {
+    return document;
+  }
+  const current = document.canvas.relationshipMeta?.[id];
+  if ((current?.routeStyle ?? 'smart') === routeStyle) {
+    return document;
+  }
+  return {
+    ...document,
+    canvas: {
+      ...document.canvas,
+      relationshipMeta: {
+        ...document.canvas.relationshipMeta,
+        [id]: {
+          ...relationshipMeta(document, relationship),
+          ...current,
+          routeStyle,
         },
       },
     },

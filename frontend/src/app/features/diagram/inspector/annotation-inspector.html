@@ -1,0 +1,38 @@
+@if (facade.store.selectedAnnotation(); as annotation) {
+  <div class="sf-inspector-head">
+    <span class="sf-inspector-icon amber"><app-icon name="message-square" [size]="17" /></span>
+    <div class="sf-inspector-titles">
+      <h2>Annotation</h2>
+      <p>Canvas note · not part of the database schema</p>
+    </div>
+  </div>
+
+  <app-collapsible-section title="Content" icon="message-square" [defaultOpen]="true">
+    <div class="sf-inspector-section">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Annotation text</mat-label>
+        <input matInput [value]="annotation.text" (change)="facade.onAnnotationText($event)" />
+        <mat-hint>Saved with the canvas, exported with the diagram.</mat-hint>
+      </mat-form-field>
+    </div>
+  </app-collapsible-section>
+
+  <div class="sf-inspector-footer">
+    @if (confirmingDelete()) {
+      <div class="sf-card danger">
+        <strong>Delete this annotation?</strong>
+        <span>The note will be removed from the canvas.</span>
+        <div class="action-grid">
+          <button type="button" class="sf-btn sm" (click)="cancelDelete()">Cancel</button>
+          <button type="button" class="sf-btn sm danger" (click)="deleteAnnotation()">
+            <app-icon name="trash-2" [size]="12" /> Delete annotation
+          </button>
+        </div>
+      </div>
+    } @else {
+      <button type="button" class="sf-btn danger full" (click)="confirmDelete()">
+        <app-icon name="trash-2" [size]="13" /> Delete annotation
+      </button>
+    }
+  </div>
+}

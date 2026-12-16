@@ -1,12 +1,12 @@
 import { DatePipe } from '@angular/common';
 import { Component, inject, OnInit } from '@angular/core';
-import { MatButtonModule } from '@angular/material/button';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { HealthStore } from '../../state/health.store';
+import { IconComponent } from '../../shared/ui/icon';
 
 @Component({
   selector: 'app-health-panel',
-  imports: [DatePipe, MatButtonModule, MatProgressSpinnerModule],
+  imports: [DatePipe, IconComponent, MatTooltipModule],
   templateUrl: './health-panel.html',
   styleUrl: './health-panel.scss',
 })

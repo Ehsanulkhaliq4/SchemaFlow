@@ -1,0 +1,156 @@
+@if (facade.store.selectedService(); as service) {
+  <div class="sf-inspector-head">
+    <span class="sf-inspector-icon green"><app-icon name="layers" [size]="17" /></span>
+    <div class="sf-inspector-titles">
+      <h2>{{ service.name }}</h2>
+      <p>Service group · {{ service.tableIds.length }} tables · {{ databaseSummary() }}</p>
+      <div class="sf-inspector-badges">
+        <span class="sf-badge slate mono">{{ service.color }}</span>
+        <span class="sf-badge cyan">{{ databaseSummary() }}</span>
+        @if (service.collapsed) {
+          <span class="sf-badge amber">Collapsed</span>
+        }
+        @if (service.autoSize !== false) {
+          <span class="sf-badge green">Auto-fit</span>
+        }
+      </div>
+    </div>
+  </div>
+
+  <app-collapsible-section title="Identity" icon="layers" [defaultOpen]="true">
+    <div class="sf-inspector-section">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Service group name</mat-label>
+        <input matInput [value]="service.name" (change)="facade.onServiceName($event)" />
+      </mat-form-field>
+      <div class="sf-field-grid">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Icon name</mat-label>
+          <input matInput [value]="service.icon ?? ''" (change)="facade.onServiceIcon($event)" placeholder="hub" />
+        </mat-form-field>
+        <div class="color-field">
+          <span class="field-label">Boundary color</span>
+          <button
+            type="button"
+            class="sf-color-trigger"
+            [matMenuTriggerFor]="serviceColorMenu"
+            #serviceColorMenuTrigger="matMenuTrigger"
+            aria-label="Choose service color"
+            matTooltip="Choose service color"
+          >
+            <span class="sf-color-swatch" [style.background-color]="service.color"></span>
+            <span class="sf-color-copy">
+              <small>Color</small>
+              <code>{{ service.color }}</code>
+            </span>
+            <app-icon name="chevron-down" [size]="12" />
+          </button>
+          <mat-menu #serviceColorMenu="matMenu" xPosition="before" panelClass="color-picker-menu-panel">
+            <div class="color-picker-menu" (click)="$event.stopPropagation()">
+              <span class="section-label">Service color</span>
+              <div class="color-palette" role="group" aria-label="Preset service colors">
+                @for (color of facade.colorPalette; track color) {
+                  <button
+                    type="button"
+                    class="palette-swatch"
+                    [style.background-color]="color"
+                    [attr.aria-label]="'Use ' + color"
+                    [matTooltip]="color"
+                    [attr.aria-pressed]="color === service.color"
+                    [class.selected]="color === service.color"
+                    (click)="facade.onServiceColorValue(color, serviceColorMenuTrigger)"
+                  ></button>
+                }
+              </div>
+              <label class="hex-color-label">
+                Custom hex
+                <input
+                  class="hex-color-input"
+                  type="text"
+                  inputmode="text"
+                  maxlength="7"
+                  pattern="#[0-9A-Fa-f]{6}"
+                  aria-label="Custom service color hex"
+                  [value]="service.color"
+                  (change)="facade.onServiceColor($event, serviceColorMenuTrigger)"
+                />
+              </label>
+            </div>
+          </mat-menu>
+        </div>
+      </div>
+      <div class="sf-check-row">
+        <span>Collapse service group on canvas</span>
+        <mat-checkbox [checked]="service.collapsed" (change)="facade.onServiceCollapsed($event.checked)" />
+      </div>
+      <div class="sf-check-row">
+        <span>Auto-fit boundary around tables</span>
+        <mat-checkbox [checked]="service.autoSize !== false" (change)="facade.onServiceAutoSize($event.checked)" />
+      </div>
+    </div>
+  </app-collapsible-section>
+
+  <app-collapsible-section title="Database" icon="database" [defaultOpen]="true">
+    <div class="sf-inspector-section">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Database used by this service</mat-label>
+        <mat-select [value]="facade.serviceDatabaseSelection()" (selectionChange)="facade.onServiceDatabaseChange($event.value)">
+          <mat-option [value]="facade.ownDatabaseValue">Use its own database</mat-option>
+          @for (group of facade.shareableDatabaseGroups(); track group.id) {
+            <mat-option [value]="group.id">{{ facade.databaseGroupLabel(group) }}</mat-option>
+          }
+        </mat-select>
+        <mat-hint>Same database: solid FK. Different databases: dotted application join.</mat-hint>
+      </mat-form-field>
+      <div class="sf-field-grid">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Group width</mat-label>
+          <input matInput type="number" min="320" max="2400" [value]="service.width" (change)="facade.onServiceWidth($event)" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Group height</mat-label>
+          <input matInput type="number" min="140" max="1800" [value]="service.height" (change)="facade.onServiceHeight($event)" />
+        </mat-form-field>
+      </div>
+    </div>
+  </app-collapsible-section>
+
+  <app-collapsible-section title="Member tables" icon="table-2" [count]="service.tableIds.length" [defaultOpen]="true">
+    <div class="sf-list">
+      @for (table of serviceTables(); track table.id) {
+        <div class="sf-list-row">
+          <button type="button" class="sf-list-main" (click)="selectTable(table.id)" [matTooltip]="'Edit ' + table.name">
+            <app-icon name="table-2" [size]="13" />
+            <span class="name">{{ table.name }}</span>
+            <span class="meta">{{ table.columns.length }} col</span>
+          </button>
+        </div>
+      } @empty {
+        <div class="sf-empty">
+          <app-icon name="table-2" [size]="18" />
+          <strong>No tables assigned</strong>
+          <span>Assign tables from the table inspector or drag them into this boundary.</span>
+        </div>
+      }
+    </div>
+  </app-collapsible-section>
+
+  <div class="sf-inspector-footer">
+    @if (confirmingDelete()) {
+      <div class="sf-card danger">
+        <strong>Delete “{{ service.name }}”?</strong>
+        <span>Every table and relationship inside this service boundary will also be deleted.</span>
+        <div class="action-grid">
+          <button type="button" class="sf-btn sm" (click)="cancelDelete()">Cancel</button>
+          <button type="button" class="sf-btn sm danger" (click)="deleteService()">
+            <app-icon name="trash-2" [size]="12" /> Delete group
+          </button>
+        </div>
+      </div>
+    } @else {
+      <button type="button" class="sf-btn danger full" (click)="confirmDelete()">
+        <app-icon name="trash-2" [size]="13" /> Delete service group
+      </button>
+    }
+  </div>
+}

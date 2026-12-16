@@ -1,0 +1,397 @@
+<header class="navbar">
+  <div class="nav-cluster nav-left">
+    <button
+      type="button"
+      class="sf-icon-btn nav-toggle"
+      (click)="ui.toggleLeftSidebar()"
+      [class.active]="ui.leftSidebarOpen()"
+      [matTooltip]="ui.leftSidebarOpen() ? 'Collapse explorer' : 'Open explorer'"
+      aria-label="Toggle explorer sidebar"
+    >
+      <app-icon [name]="ui.leftSidebarOpen() ? 'panel-left-close' : 'panel-left-open'" [size]="18" />
+    </button>
+
+    <div class="brand-lockup" aria-label="SchemaFlow workspace">
+      <span class="brand-mark"><app-icon name="workflow" [size]="19" [strokeWidth]="2" /></span>
+      <span class="brand-copy">
+        <strong>SchemaFlow</strong>
+        <small>Design Studio</small>
+      </span>
+    </div>
+
+    <span class="nav-sep"></span>
+
+    <nav class="breadcrumb" aria-label="Workspace location">
+      <span class="crumb-project" [matTooltip]="'Active project: ' + projectName()">
+        <app-icon name="folder" [size]="13" />
+        <span class="sf-truncate">{{ projectName() }}</span>
+      </span>
+      <app-icon class="crumb-slash" name="chevron-right" [size]="12" />
+      <button
+        type="button"
+        class="doc-chip"
+        (click)="renameRequest.emit()"
+        [disabled]="!diagram.hasDocument()"
+        matTooltip="Rename diagram and edit description"
+        aria-label="Rename current diagram"
+      >
+        <app-icon name="file-code-2" [size]="15" />
+        <span class="doc-copy">
+          <small>{{ databaseType() }}</small>
+          <span class="sf-truncate">{{ diagramName() }}</span>
+        </span>
+        <app-icon class="doc-edit" name="pencil" [size]="12" />
+      </button>
+    </nav>
+
+    <span
+      class="save-state"
+      [class.dirty]="diagram.dirty()"
+      [class.saving]="diagram.saving()"
+      [class.idle]="!diagram.hasDocument()"
+      [matTooltip]="diagram.error() ?? 'Revision ' + (diagram.document()?.revision ?? 0)"
+    >
+      <app-icon
+        [name]="
+          !diagram.hasDocument()
+            ? 'cloud-off'
+            : diagram.saving()
+              ? 'loader-circle'
+              : diagram.dirty()
+                ? 'cloud-upload'
+                : 'cloud-check'
+        "
+        [size]="14"
+        [spin]="diagram.saving()"
+      />
+      <span class="save-label">
+        {{ !diagram.hasDocument() ? 'No document' : diagram.saving() ? 'Saving…' : diagram.dirty() ? 'Unsaved' : 'Saved' }}
+      </span>
+    </span>
+  </div>
+
+  <div class="nav-cluster nav-center">
+    <div class="mode-switch" role="group" aria-label="Workspace mode">
+      <button
+        type="button"
+        [class.active]="ui.workspaceMode() === 'DOCUMENT'"
+        (click)="setMode('DOCUMENT')"
+        matTooltip="Document mode — DSL editor only"
+        aria-label="Document mode"
+      >
+        <app-icon name="file-code-2" [size]="14" />
+        <span class="mode-label">Document</span>
+      </button>
+      <button
+        type="button"
+        [class.active]="ui.workspaceMode() === 'BOTH'"
+        (click)="setMode('BOTH')"
+        matTooltip="Split mode — DSL and canvas side by side"
+        aria-label="Split mode"
+      >
+        <app-icon name="columns-3" [size]="14" />
+        <span class="mode-label">Both</span>
+      </button>
+      <button
+        type="button"
+        [class.active]="ui.workspaceMode() === 'CANVAS'"
+        (click)="setMode('CANVAS')"
+        matTooltip="Canvas mode — diagram only"
+        aria-label="Canvas mode"
+      >
+        <app-icon name="workflow" [size]="14" />
+        <span class="mode-label">Canvas</span>
+      </button>
+    </div>
+
+    <label class="search-box" matTooltip="Search tables and columns (highlight on canvas)">
+      <app-icon name="search" [size]="15" />
+      <input
+        class="search-input"
+        type="search"
+        placeholder="Search tables…"
+        aria-label="Search tables and columns"
+        [value]="ui.searchQuery()"
+        (input)="onSearch($event)"
+      />
+      @if (ui.searchQuery()) {
+        <button type="button" class="sf-icon-btn sm" (click)="clearSearch()" matTooltip="Clear search" aria-label="Clear search">
+          <app-icon name="x" [size]="13" />
+        </button>
+      } @else {
+        <kbd class="sf-kbd">/</kbd>
+      }
+    </label>
+  </div>
+
+  <div class="nav-cluster nav-right">
+    <div class="nav-group" role="group" aria-label="History">
+      <button
+        type="button"
+        class="sf-icon-btn"
+        (click)="diagram.undo()"
+        [disabled]="!diagram.canUndo()"
+        matTooltip="Undo (Ctrl+Z)"
+        aria-label="Undo"
+      >
+        <app-icon name="undo-2" [size]="16" />
+      </button>
+      <button
+        type="button"
+        class="sf-icon-btn"
+        (click)="diagram.redo()"
+        [disabled]="!diagram.canRedo()"
+        matTooltip="Redo (Ctrl+Shift+Z)"
+        aria-label="Redo"
+      >
+        <app-icon name="redo-2" [size]="16" />
+      </button>
+    </div>
+
+    <span class="nav-sep"></span>
+
+    <button
+      type="button"
+      class="validation-pill"
+      [class.valid]="validationState() === 'valid'"
+      [class.warning]="validationState() === 'warning'"
+      [class.error]="validationState() === 'error'"
+      [class.idle]="!diagram.hasDocument()"
+      [disabled]="!diagram.hasDocument()"
+      (click)="validateRequest.emit()"
+      [matTooltip]="validationTooltip()"
+      aria-label="Validate DSL"
+    >
+      <app-icon
+        [name]="
+          !diagram.hasDocument()
+            ? 'shield'
+            : validationState() === 'error'
+              ? 'circle-x'
+              : validationState() === 'warning'
+                ? 'triangle-alert'
+                : 'shield-check'
+        "
+        [size]="14"
+      />
+      <span class="validation-label">{{ validationLabel() }}</span>
+    </button>
+
+    <div class="nav-group zoom-group" role="group" aria-label="Canvas zoom">
+      <button
+        type="button"
+        class="sf-icon-btn"
+        (click)="zoomOutRequest.emit()"
+        [disabled]="!canZoom()"
+        matTooltip="Zoom out"
+        aria-label="Zoom out"
+      >
+        <app-icon name="minus" [size]="15" />
+      </button>
+      <button
+        type="button"
+        class="zoom-value sf-mono"
+        (click)="fitRequest.emit()"
+        [disabled]="!canZoom()"
+        matTooltip="Fit canvas to screen"
+        aria-label="Fit canvas and show zoom"
+      >
+        {{ zoomPercent() }}%
+      </button>
+      <button
+        type="button"
+        class="sf-icon-btn"
+        (click)="zoomInRequest.emit()"
+        [disabled]="!canZoom()"
+        matTooltip="Zoom in"
+        aria-label="Zoom in"
+      >
+        <app-icon name="plus" [size]="15" />
+      </button>
+      <button
+        type="button"
+        class="sf-icon-btn"
+        (click)="fitRequest.emit()"
+        [disabled]="!canZoom()"
+        matTooltip="Fit to screen"
+        aria-label="Fit canvas to screen"
+      >
+        <app-icon name="scan" [size]="15" />
+      </button>
+    </div>
+
+    <span class="nav-sep"></span>
+
+    <button
+      type="button"
+      class="sf-btn primary save-btn"
+      (click)="saveRequest.emit()"
+      [disabled]="!diagram.hasDocument() || !diagram.dirty() || diagram.saving()"
+      matTooltip="Save diagram (Ctrl+S)"
+      aria-label="Save diagram"
+    >
+      <app-icon name="save" [size]="14" />
+      <span class="btn-label">Save</span>
+    </button>
+
+    <button
+      type="button"
+      class="sf-btn export-btn"
+      [matMenuTriggerFor]="exportMenu"
+      [disabled]="!diagram.hasDocument()"
+      matTooltip="Export the current document"
+      aria-label="Export current diagram"
+    >
+      <app-icon name="download" [size]="14" />
+      <span class="btn-label">Export</span>
+      <app-icon name="chevron-down" [size]="12" />
+    </button>
+
+    <button
+      type="button"
+      class="sf-icon-btn"
+      (click)="shareRequest.emit()"
+      matTooltip="Copy workspace link"
+      aria-label="Share workspace"
+    >
+      <app-icon name="share-2" [size]="15" />
+    </button>
+
+    <button
+      type="button"
+      class="sf-icon-btn"
+      [matMenuTriggerFor]="settingsMenu"
+      matTooltip="Workspace settings"
+      aria-label="Workspace settings"
+    >
+      <app-icon name="settings" [size]="16" />
+    </button>
+
+    <button
+      type="button"
+      class="profile-trigger"
+      [matMenuTriggerFor]="profileMenu"
+      matTooltip="Account and session"
+      aria-label="Account menu"
+    >
+      <span class="avatar">{{ initials() }}</span>
+      <span class="profile-copy">
+        <strong class="sf-truncate">{{ userName() }}</strong>
+        <small class="sf-truncate">{{ userEmail() }}</small>
+      </span>
+      <app-icon name="chevron-down" [size]="12" />
+    </button>
+  </div>
+
+  <mat-menu #exportMenu="matMenu">
+    <div class="sf-menu-heading">Interactive tables</div>
+    <button mat-menu-item (click)="requestExport('excel')" [disabled]="!diagram.hasDocument()">
+      <app-icon name="file-spreadsheet" [size]="15" /> Export to Excel (.xlsx)
+    </button>
+    <button mat-menu-item (click)="requestExport('sql')" [disabled]="!diagram.hasDocument()">
+      <app-icon name="braces" [size]="15" /> Export SQL (.sql)
+    </button>
+    <button mat-menu-item (click)="requestExport('sql-zip')" [disabled]="!diagram.hasDocument()">
+      <app-icon name="file-archive" [size]="15" /> Export all SQL as ZIP
+    </button>
+    <mat-divider />
+    <div class="sf-menu-heading">Source &amp; diagram</div>
+    <button mat-menu-item (click)="requestExport('dsl')" [disabled]="!diagram.hasDocument()">
+      <app-icon name="file-text" [size]="15" /> Export DSL (.erd)
+    </button>
+    <button mat-menu-item (click)="requestExport('png')" [disabled]="!diagram.hasDocument()">
+      <app-icon name="image" [size]="15" /> Export diagram as PNG
+    </button>
+    <button mat-menu-item (click)="requestExport('svg')" [disabled]="!diagram.hasDocument()">
+      <app-icon name="file-type" [size]="15" /> Export diagram as SVG
+    </button>
+    <button mat-menu-item (click)="requestExport('pdf')" [disabled]="!diagram.hasDocument()">
+      <app-icon name="file-text" [size]="15" /> Export diagram as PDF
+    </button>
+    <mat-divider />
+    <button mat-menu-item (click)="requestExport('json')" [disabled]="!diagram.hasDocument()">
+      <app-icon name="file-json" [size]="15" /> Export diagram JSON
+    </button>
+  </mat-menu>
+
+  <mat-menu #settingsMenu="matMenu">
+    <div class="sf-menu-heading">Panel sizes</div>
+    <div class="sf-menu-section" (click)="$event.stopPropagation()">
+      <div class="sf-menu-row">
+        <span>Explorer</span>
+        <button type="button" class="sf-icon-btn" (click)="adjustLeftWidth(-20)" matTooltip="Narrow explorer" aria-label="Narrow explorer">
+          <app-icon name="minus" [size]="13" />
+        </button>
+        <b>{{ ui.leftSidebarWidth() }}px</b>
+        <button type="button" class="sf-icon-btn" (click)="adjustLeftWidth(20)" matTooltip="Widen explorer" aria-label="Widen explorer">
+          <app-icon name="plus" [size]="13" />
+        </button>
+      </div>
+      <div class="sf-menu-row">
+        <span>Inspector</span>
+        <button type="button" class="sf-icon-btn" (click)="adjustRightWidth(-20)" matTooltip="Narrow inspector" aria-label="Narrow inspector">
+          <app-icon name="minus" [size]="13" />
+        </button>
+        <b>{{ ui.rightSidebarWidth() }}px</b>
+        <button type="button" class="sf-icon-btn" (click)="adjustRightWidth(20)" matTooltip="Widen inspector" aria-label="Widen inspector">
+          <app-icon name="plus" [size]="13" />
+        </button>
+      </div>
+      <div class="sf-menu-row">
+        <span>DSL editor</span>
+        <button type="button" class="sf-icon-btn" (click)="adjustEditorWidth(-40)" matTooltip="Narrow DSL editor" aria-label="Narrow DSL editor">
+          <app-icon name="minus" [size]="13" />
+        </button>
+        <b>{{ ui.editorWidth() }}px</b>
+        <button type="button" class="sf-icon-btn" (click)="adjustEditorWidth(40)" matTooltip="Widen DSL editor" aria-label="Widen DSL editor">
+          <app-icon name="plus" [size]="13" />
+        </button>
+      </div>
+    </div>
+    <mat-divider />
+    <button mat-menu-item (click)="ui.toggleGrid()">
+      <app-icon name="check" [size]="15" [class.menu-off]="!ui.showGrid()" /> Canvas grid
+    </button>
+    <button mat-menu-item (click)="ui.toggleMinimap()">
+      <app-icon name="check" [size]="15" [class.menu-off]="!ui.showMinimap()" /> Minimap
+    </button>
+    <button mat-menu-item (click)="ui.toggleRightSidebar()">
+      <app-icon [name]="ui.rightSidebarOpen() ? 'panel-right-close' : 'panel-right-open'" [size]="15" />
+      {{ ui.rightSidebarOpen() ? 'Hide inspector' : 'Show inspector' }}
+    </button>
+    <button mat-menu-item (click)="renameRequest.emit()" [disabled]="!diagram.hasDocument()">
+      <app-icon name="pencil" [size]="15" /> Document settings
+    </button>
+    <button mat-menu-item (click)="diagram.regenerateDsl(true)" [disabled]="!diagram.hasDocument()">
+      <app-icon name="rotate-ccw" [size]="15" /> Regenerate DSL from canvas
+    </button>
+    <mat-divider />
+    <button mat-menu-item (click)="newProjectRequest.emit()">
+      <app-icon name="folder-plus" [size]="15" /> New project
+    </button>
+    <button mat-menu-item (click)="newDiagramRequest.emit()">
+      <app-icon name="file-plus" [size]="15" /> New diagram
+    </button>
+  </mat-menu>
+
+  <mat-menu #profileMenu="matMenu">
+    <div class="profile-card">
+      <span class="avatar lg">{{ initials() }}</span>
+      <span class="profile-copy">
+        <strong class="sf-truncate">{{ userName() }}</strong>
+        <small class="sf-truncate">{{ userEmail() }}</small>
+      </span>
+    </div>
+    <mat-divider />
+    <button mat-menu-item (click)="shareRequest.emit()">
+      <app-icon name="share-2" [size]="15" /> Copy workspace link
+    </button>
+    <button mat-menu-item (click)="renameRequest.emit()" [disabled]="!diagram.hasDocument()">
+      <app-icon name="pencil" [size]="15" /> Document settings
+    </button>
+    <mat-divider />
+    <button mat-menu-item class="danger-item" (click)="logoutRequest.emit()">
+      <app-icon name="log-out" [size]="15" /> Sign out
+    </button>
+  </mat-menu>
+</header>

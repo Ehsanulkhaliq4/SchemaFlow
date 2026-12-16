@@ -1,0 +1,83 @@
+<section class="auth-story" aria-labelledby="auth-story-title">
+  <span class="story-eyebrow">
+    <span class="eyebrow-dot"></span>
+    Database design studio
+  </span>
+
+  <h1 id="auth-story-title">{{ headline() }}</h1>
+  <p class="story-copy">{{ copy() }}</p>
+
+  <ul class="story-points">
+    @for (point of points(); track point.label) {
+      <li>
+        <span class="point-icon"><app-icon [name]="point.icon" [size]="14" /></span>
+        {{ point.label }}
+      </li>
+    }
+  </ul>
+
+  <div class="story-preview" aria-hidden="true">
+    <div class="preview-bar">
+      <span class="preview-name">Example schema</span>
+      <span class="preview-badge">ER diagram</span>
+    </div>
+
+    <div class="preview-canvas">
+      <div class="preview-table">
+        <header>
+          <app-icon name="table-2" [size]="11" />
+          <b>users</b>
+          <small>3 cols</small>
+        </header>
+        <div class="prow">
+          <span class="key pk">PK</span>
+          <span>id</span>
+          <code>UUID</code>
+        </div>
+        <div class="prow">
+          <span class="key fk">FK</span>
+          <span>role_id</span>
+          <code>UUID</code>
+        </div>
+        <div class="prow">
+          <span class="key">·</span>
+          <span>email</span>
+          <code>VARCHAR</code>
+        </div>
+      </div>
+
+      <div class="preview-connector">
+        <span class="connector-card">1:N</span>
+      </div>
+
+      <div class="preview-table">
+        <header>
+          <app-icon name="table-2" [size]="11" />
+          <b>roles</b>
+          <small>2 cols</small>
+        </header>
+        <div class="prow">
+          <span class="key pk">PK</span>
+          <span>id</span>
+          <code>UUID</code>
+        </div>
+        <div class="prow">
+          <span class="key">·</span>
+          <span>name</span>
+          <code>TEXT</code>
+        </div>
+        <div class="prow prow-empty">
+          <span class="key">·</span>
+          <span>scope</span>
+          <code>TEXT</code>
+        </div>
+      </div>
+    </div>
+
+    <div class="preview-foot">
+      <span><i class="dot blue"></i> 2 tables</span>
+      <span><i class="dot violet"></i> 1 relationship</span>
+      <span class="sync"><app-icon name="check" [size]="11" /> Canvas + DSL</span>
+    </div>
+  </div>
+</section>

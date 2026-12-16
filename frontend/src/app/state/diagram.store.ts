@@ -8,6 +8,7 @@ import type {
   DatabaseTopology,
   DiagramDocumentDto,
   RelationshipDto,
+  RelationshipRouteStyle,
   ServiceMeta,
   TableDto,
   TableVisualMeta,
@@ -45,6 +46,7 @@ import {
   updateDocumentMeta,
   updateRelationship,
   updateRelationshipRoute,
+  updateRelationshipRouteStyle,
   updateService,
   updateTable,
   updateTableMeta,
@@ -536,6 +538,11 @@ export const DiagramStore = signalStore(
     updateRelationshipRoute(id: string, routeVertices: Array<{ x: number; y: number }>): void {
       store.execute('Reroute relationship', (document) =>
         updateRelationshipRoute(document, id, routeVertices),
+      );
+    },
+    updateRelationshipRouteStyle(id: string, routeStyle: RelationshipRouteStyle): void {
+      store.execute('Change relationship routing', (document) =>
+        updateRelationshipRouteStyle(document, id, routeStyle),
       );
     },
     deleteRelationship(id: string): void {

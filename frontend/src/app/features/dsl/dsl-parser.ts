@@ -898,6 +898,7 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
       targetServiceId,
       warning,
       routeVertices: base?.canvas.relationshipMeta?.[relationshipId]?.routeVertices,
+      routeStyle: base?.canvas.relationshipMeta?.[relationshipId]?.routeStyle,
       metadata: {
         ...base?.canvas.relationshipMeta?.[relationshipId]?.metadata,
         ...pending.metadata,
@@ -987,6 +988,12 @@ export function parseDsl(source: string, options: ParseDslOptions = {}): DslPars
       });
       relationshipMeta[relationshipId] = {
         ...(relationshipMeta[relationshipId] ?? { metadata: {} }),
+        ...(base?.canvas.relationshipMeta?.[relationshipId]
+          ? {
+              routeVertices: base.canvas.relationshipMeta[relationshipId].routeVertices,
+              routeStyle: base.canvas.relationshipMeta[relationshipId].routeStyle,
+            }
+          : {}),
         joinCondition: `${table.name}.${column.name} = ${targetTable.name}.${targetColumn.name}`,
         sourceServiceId: table.serviceId ?? null,
         targetServiceId: targetTable.serviceId ?? null,
@@ -1078,6 +1085,10 @@ export function semanticSignature(document: DiagramDocumentDto): string {
           .join('|'),
       ].join('~'),
     )
+    // Table/relationship order is not semantic: the API returns tables sorted by
+    // name, so an order-sensitive signature made every save look like an external
+    // change and regenerate the DSL (adding a phantom undo step).
+    .sort()
     .join(';');
   const relationships = document.relationships
     .map((relationship) =>
@@ -1097,6 +1108,7 @@ export function semanticSignature(document: DiagramDocumentDto): string {
         relationship.description ?? '',
       ].join(':'),
     )
+    .sort()
     .join(';');
   return deterministicId('signature', `${tables}||${relationships}`);
 }

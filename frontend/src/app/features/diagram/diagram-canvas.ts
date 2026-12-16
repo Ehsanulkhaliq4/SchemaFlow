@@ -24,7 +24,6 @@ import { register } from '@antv/x6-angular-shape';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatDividerModule } from '@angular/material/divider';
-import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { firstValueFrom } from 'rxjs';
@@ -60,6 +59,7 @@ import {
 } from './relationship-edges';
 import { nodeDataSignature } from './node-data';
 import { ServiceNode } from './service-node';
+import { IconComponent } from '../../shared/ui/icon';
 import { TableNode } from './table-node';
 
 const TABLE_SHAPE = 'erd-table';
@@ -139,9 +139,9 @@ function matches(table: TableDto, query: string): boolean {
 @Component({
   selector: 'app-diagram-canvas',
   imports: [
+    IconComponent,
     MatButtonModule,
     MatDividerModule,
-    MatIconModule,
     MatMenuModule,
     MatTooltipModule,
   ],
@@ -150,35 +150,35 @@ function matches(table: TableDto, query: string): boolean {
       <span class="canvas-name">{{ store.document()?.name ?? 'Untitled diagram' }}</span>
       <span class="spacer"></span>
       <button mat-button (click)="zoomOut()" [disabled]="!store.hasDocument()" matTooltip="Zoom out">
-        <mat-icon>remove</mat-icon>
+        <app-icon name="minus" [size]="15" />
       </button>
       <span class="zoom-percent">{{ zoomPercent }}%</span>
       <button mat-button (click)="zoomIn()" [disabled]="!store.hasDocument()" matTooltip="Zoom in">
-        <mat-icon>add</mat-icon>
+        <app-icon name="plus" [size]="15" />
       </button>
       <button mat-button (click)="fit()" [disabled]="!store.hasDocument()" matTooltip="Fit to screen">
-        <mat-icon>fit_screen</mat-icon> Fit
+        <app-icon name="scan" [size]="15" /> Fit
       </button>
       <button mat-button [matMenuTriggerFor]="layoutMenu" [disabled]="!store.hasDocument()">
-        <mat-icon>account_tree</mat-icon> Layout
+        <app-icon name="list-tree" [size]="15" /> Layout
       </button>
       <button mat-icon-button (click)="toggleFullscreen()"
               [matTooltip]="fullscreen ? 'Exit full screen' : 'Expand canvas to full screen'"
               [attr.aria-label]="fullscreen ? 'Exit full screen' : 'Expand canvas to full screen'">
-        <mat-icon>{{ fullscreen ? 'fullscreen_exit' : 'fullscreen' }}</mat-icon>
+        <app-icon [name]="fullscreen ? 'minimize-2' : 'maximize-2'" [size]="16" />
       </button>
       <button mat-icon-button (click)="ui.toggleRightSidebar()"
               [matTooltip]="ui.rightSidebarOpen() ? 'Hide properties panel to expand canvas' : 'Show properties panel'"
               [attr.aria-label]="ui.rightSidebarOpen() ? 'Hide properties panel' : 'Show properties panel'">
-        <mat-icon>{{ ui.rightSidebarOpen() ? 'last_page' : 'tune' }}</mat-icon>
+        <app-icon [name]="ui.rightSidebarOpen() ? 'panel-right-close' : 'panel-right-open'" [size]="16" />
       </button>
     </div>
     <mat-menu #layoutMenu="matMenu">
-      <button mat-menu-item (click)="autoLayout()"><mat-icon>account_tree</mat-icon> Auto layout</button>
-      <button mat-menu-item (click)="hierarchicalLayout()"><mat-icon>tree</mat-icon> Hierarchical layout</button>
-      <button mat-menu-item (click)="groupByServiceLayout()"><mat-icon>groups</mat-icon> Group by service</button>
-      <button mat-menu-item (click)="compactLayout()"><mat-icon>grid_view</mat-icon> Compact layout</button>
-      <button mat-menu-item (click)="resetLayout()"><mat-icon>restart_alt</mat-icon> Reset layout</button>
+      <button mat-menu-item (click)="autoLayout()"><app-icon name="sparkles" [size]="15" /> Auto layout</button>
+      <button mat-menu-item (click)="hierarchicalLayout()"><app-icon name="list-tree" [size]="15" /> Hierarchical layout</button>
+      <button mat-menu-item (click)="groupByServiceLayout()"><app-icon name="layers" [size]="15" /> Group by service</button>
+      <button mat-menu-item (click)="compactLayout()"><app-icon name="grid-3x3" [size]="15" /> Compact layout</button>
+      <button mat-menu-item (click)="resetLayout()"><app-icon name="rotate-ccw" [size]="15" /> Reset layout</button>
     </mat-menu>
     <div
       #host
@@ -190,32 +190,32 @@ function matches(table: TableDto, query: string): boolean {
 
     <div class="floating-toolbar" role="toolbar" aria-label="Canvas tools">
       <button mat-icon-button (click)="selectMode()" matTooltip="Select a relationship, add a route handle, then drag it (V)" [class.active]="!panMode && !connectMode">
-        <mat-icon>near_me</mat-icon>
+        <app-icon name="mouse-pointer-2" [size]="16" />
       </button>
       <button mat-icon-button (click)="togglePanMode()" matTooltip="Move / pan canvas (H)" [class.active]="panMode">
-        <mat-icon>pan_tool</mat-icon>
+        <app-icon name="hand" [size]="16" />
       </button>
       <mat-divider />
       <button mat-icon-button (click)="addTable()" [disabled]="!store.hasDocument()" matTooltip="Add table">
-        <mat-icon>table_chart</mat-icon>
+        <app-icon name="table-2" [size]="16" />
       </button>
       <button mat-icon-button (click)="toggleConnectMode()" [disabled]="!store.hasDocument()"
               [class.active]="connectMode" [attr.aria-pressed]="connectMode"
               [matTooltip]="connectMode ? 'Cancel relationship — Esc' : 'Add relationship — drag between column ports'">
-        <mat-icon>link</mat-icon>
+        <app-icon name="link-2" [size]="16" />
       </button>
       <button mat-icon-button (click)="addAnnotation()" [disabled]="!store.hasDocument()" matTooltip="Add text annotation">
-        <mat-icon>text_fields</mat-icon>
+        <app-icon name="type" [size]="16" />
       </button>
       <button mat-icon-button (click)="addServiceGroup()" [disabled]="!store.hasDocument()" matTooltip="Add service group">
-        <mat-icon>dashboard_customize</mat-icon>
+        <app-icon name="layers" [size]="16" />
       </button>
       <mat-divider />
       <button mat-icon-button (click)="deleteSelected()" [disabled]="!store.selection()" matTooltip="Delete selection (Delete)">
-        <mat-icon>delete</mat-icon>
+        <app-icon name="trash-2" [size]="16" />
       </button>
       <button mat-icon-button (click)="refreshCanvas()" [disabled]="!store.hasDocument()" matTooltip="Refresh canvas">
-        <mat-icon>refresh</mat-icon>
+        <app-icon name="refresh-cw" [size]="16" />
       </button>
     </div>
 
@@ -230,14 +230,14 @@ function matches(table: TableDto, query: string): boolean {
     <div #minimap class="minimap" [class.hidden]="!ui.showMinimap()"></div>
     <div #contextAnchor class="context-anchor" [style.left.px]="contextX" [style.top.px]="contextY"></div>
     <mat-menu #contextMenu="matMenu">
-      <button mat-menu-item (click)="contextAction('table')"><mat-icon>table_chart</mat-icon> Add table here</button>
-      <button mat-menu-item (click)="contextAction('service')"><mat-icon>dashboard_customize</mat-icon> Add service group here</button>
-      <button mat-menu-item (click)="contextAction('annotation')"><mat-icon>text_fields</mat-icon> Add annotation here</button>
+      <button mat-menu-item (click)="contextAction('table')"><app-icon name="table-2" [size]="15" /> Add table here</button>
+      <button mat-menu-item (click)="contextAction('service')"><app-icon name="layers" [size]="15" /> Add service group here</button>
+      <button mat-menu-item (click)="contextAction('annotation')"><app-icon name="type" [size]="15" /> Add annotation here</button>
       <mat-divider />
-      <button mat-menu-item (click)="contextAction('focus')" [disabled]="!store.selection()"><mat-icon>center_focus_strong</mat-icon> Focus selection</button>
-      <button mat-menu-item (click)="contextAction('collapse')" [disabled]="contextSelection()?.kind !== 'service'"><mat-icon>unfold_less</mat-icon> Toggle group collapse</button>
-      <button mat-menu-item (click)="contextAction('visibility')" [disabled]="contextSelection()?.kind !== 'service'"><mat-icon>visibility_off</mat-icon> Toggle group visibility</button>
-      <button mat-menu-item (click)="contextAction('delete')" [disabled]="!store.selection()" color="warn"><mat-icon>delete</mat-icon> Delete selection</button>
+      <button mat-menu-item (click)="contextAction('focus')" [disabled]="!store.selection()"><app-icon name="scan" [size]="15" /> Focus selection</button>
+      <button mat-menu-item (click)="contextAction('collapse')" [disabled]="contextSelection()?.kind !== 'service'"><app-icon name="chevron-up" [size]="15" /> Toggle group collapse</button>
+      <button mat-menu-item (click)="contextAction('visibility')" [disabled]="contextSelection()?.kind !== 'service'"><app-icon name="eye-off" [size]="15" /> Toggle group visibility</button>
+      <button mat-menu-item (click)="contextAction('delete')" [disabled]="!store.selection()" color="warn"><app-icon name="trash-2" [size]="15" /> Delete selection</button>
     </mat-menu>
   `,
   styles: `
@@ -252,61 +252,67 @@ function matches(table: TableDto, query: string): boolean {
       position: relative;
       overflow: hidden;
       background: transparent;
-      color: var(--app-ink);
+      color: #e2e8f0;
       font-family: 'Inter', 'Segoe UI', sans-serif;
     }
     .canvas-topbar {
-      flex: 0 0 42px;
+      flex: 0 0 44px;
       display: flex;
       align-items: center;
       gap: 4px;
-      padding: 0 14px;
-      border-bottom: 1px solid var(--app-border);
-      background: var(--app-surface);
+      padding: 0 12px;
+      border-bottom: 1px solid rgb(148 163 184 / 14%);
+      background: rgb(12 19 38 / 92%);
       font-size: 12px;
       z-index: 3;
-      box-shadow: 0 2px 8px rgba(24, 39, 75, 0.04);
+      box-shadow: 0 1px 0 rgb(255 255 255 / 3%);
+      backdrop-filter: blur(8px);
     }
     .canvas-name {
-      font-weight: 750;
-      color: var(--app-ink);
-      letter-spacing: 0.01em;
+      overflow: hidden;
+      max-width: 240px;
       padding: 4px 10px;
+      border: 1px solid rgb(96 165 250 / 20%);
       border-radius: 8px;
-      background: var(--app-primary-soft);
-      border: 1px solid rgba(64, 88, 181, 0.12);
+      background: rgb(59 130 246 / 12%);
+      color: #dbeafe;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+      text-overflow: ellipsis;
     }
     .spacer { flex: 1; }
     .zoom-percent {
       min-width: 48px;
       text-align: center;
-      color: var(--app-muted);
+      color: #94a3b8;
       font-size: 11px;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
     }
     .canvas-topbar button {
-      color: var(--app-primary);
+      color: #94a3b8;
       font-size: 11px;
       font-weight: 600;
       min-width: 0;
       padding: 0 10px;
       border-radius: 8px;
-      transition: all 150ms ease;
+      transition: background 150ms ease, color 150ms ease;
     }
-    .canvas-topbar button:hover { background: var(--app-primary-soft); }
+    .canvas-topbar button:hover:not(:disabled) { background: rgb(148 163 184 / 12%); color: #f1f5f9; }
+    .canvas-topbar button:disabled { color: rgb(148 163 184 / 38%); }
     .x6-host {
       flex: 1 1 auto;
       width: 100%;
       min-width: 0;
       min-height: 0;
       overflow: hidden;
-      background-color: #f7f8fc;
+      background-color: var(--sf-deep-canvas, #0b1020);
       background-image:
-        radial-gradient(circle at 1px 1px, rgba(64, 88, 181, 0.14) 1px, transparent 1px);
+        radial-gradient(circle at 1px 1px, rgb(148 163 184 / 22%) 1px, transparent 1px);
       background-size: 24px 24px;
     }
-    .x6-host.no-grid { background-image: none; background-color: #f7f8fc; }
+    .x6-host.no-grid { background-image: none; }
     .floating-toolbar {
       position: absolute;
       top: 58px;
@@ -316,31 +322,34 @@ function matches(table: TableDto, query: string): boolean {
       flex-direction: column;
       gap: 2px;
       padding: 6px;
-      border: 1px solid var(--app-border);
+      border: 1px solid rgb(148 163 184 / 16%);
       border-radius: 14px;
-      background: var(--app-surface);
-      box-shadow: 0 12px 30px rgba(24, 39, 75, 0.12), 0 2px 6px rgba(24, 39, 75, 0.05);
+      background: rgb(17 24 39 / 88%);
+      box-shadow: 0 18px 40px rgb(2 6 23 / 45%), 0 2px 6px rgb(2 6 23 / 30%);
+      backdrop-filter: blur(10px);
     }
-    .floating-toolbar button { color: var(--app-muted); border-radius: 10px; transition: all 150ms ease; }
-    .floating-toolbar button:hover { color: var(--app-primary); background: var(--app-primary-soft); }
+    .floating-toolbar button { color: #94a3b8; border-radius: 10px; transition: background 150ms ease, color 150ms ease; }
+    .floating-toolbar button:hover:not(:disabled) { color: #f1f5f9; background: rgb(148 163 184 / 12%); }
+    .floating-toolbar button:disabled { color: rgb(148 163 184 / 32%); }
     .floating-toolbar button.active {
-      color: var(--app-primary);
-      background: var(--app-primary-soft);
-      box-shadow: inset 0 0 0 1px rgba(64, 88, 181, 0.16);
+      color: #bfdbfe;
+      background: rgb(59 130 246 / 20%);
+      box-shadow: inset 0 0 0 1px rgb(96 165 250 / 28%);
     }
-    .floating-toolbar mat-divider { border-top-color: var(--app-border); margin: 4px 6px; }
+    .floating-toolbar mat-divider { border-top-color: rgb(148 163 184 / 16%); margin: 4px 6px; }
     .connect-hint {
       position: absolute;
       top: 58px;
       left: 62px;
       z-index: 4;
       padding: 8px 12px;
-      border: 1px solid rgba(64, 88, 181, 0.18);
+      border: 1px solid rgb(96 165 250 / 24%);
       border-radius: 10px;
-      background: var(--app-surface);
-      color: var(--app-text);
+      background: rgb(15 23 42 / 92%);
+      color: #dbeafe;
       font-size: 11px;
-      box-shadow: 0 6px 16px rgba(24, 39, 75, 0.1);
+      box-shadow: 0 12px 28px rgb(2 6 23 / 35%);
+      backdrop-filter: blur(8px);
     }
     .fullscreen-error {
       position: absolute;
@@ -348,9 +357,10 @@ function matches(table: TableDto, query: string): boolean {
       right: 12px;
       z-index: 5;
       padding: 6px 10px;
+      border: 1px solid rgb(248 113 113 / 30%);
       border-radius: 8px;
-      background: #fff1f2;
-      color: var(--app-danger);
+      background: rgb(69 10 10 / 90%);
+      color: #fecaca;
       font-size: 11px;
     }
     .minimap {
@@ -360,13 +370,27 @@ function matches(table: TableDto, query: string): boolean {
       z-index: 4;
       width: 190px;
       height: 120px;
-      border: 1px solid var(--app-border);
+      border: 1px solid rgb(148 163 184 / 18%);
       border-radius: 12px;
       overflow: hidden;
-      background: var(--app-surface);
-      box-shadow: 0 12px 28px rgba(24, 39, 75, 0.12);
+      background: rgb(12 19 38 / 92%);
+      box-shadow: 0 16px 36px rgb(2 6 23 / 42%);
     }
     .minimap.hidden { display: none; }
+    .minimap ::ng-deep .x6-widget-minimap {
+      background: transparent;
+    }
+    .minimap ::ng-deep .x6-widget-minimap .x6-graph {
+      box-shadow: none;
+    }
+    .minimap ::ng-deep .x6-widget-minimap-viewport {
+      border-color: #22d3ee;
+      background: rgb(34 211 238 / 8%);
+    }
+    .minimap ::ng-deep .x6-widget-minimap-viewport-zoom {
+      background: #0b1020;
+      border-color: #22d3ee;
+    }
     .context-anchor { position: absolute; width: 1px; height: 1px; pointer-events: none; }
     .x6-host.connecting ::ng-deep .magnet circle { stroke: var(--app-primary); r: 7; filter: drop-shadow(0 0 4px rgba(64,88,181,0.5)); }
   `,
@@ -863,7 +887,7 @@ export class DiagramCanvas implements OnDestroy {
       width: this.host.nativeElement.clientWidth || 900,
       height: this.host.nativeElement.clientHeight || 600,
       background: { color: 'transparent' },
-      grid: { visible: true, type: 'dot', args: { color: '#cfd9ea', thickness: 1 } },
+      grid: { visible: true, type: 'dot', args: { color: 'rgba(148, 163, 184, 0.24)', thickness: 1 } },
       interacting: () => canvasInteractions(this.connectMode),
       connecting: {
         snap: { radius: 24 },
