@@ -12,6 +12,15 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import 'monaco-editor/esm/vs/editor/contrib/suggest/browser/suggestController.js';
+import 'monaco-editor/esm/vs/editor/contrib/snippet/browser/snippetController2.js';
+import 'monaco-editor/esm/vs/editor/contrib/format/browser/formatActions.js';
+import 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js';
+import 'monaco-editor/esm/vs/editor/contrib/find/browser/findController.js';
+import 'monaco-editor/esm/vs/editor/contrib/bracketMatching/browser/bracketMatching.js';
+import 'monaco-editor/esm/vs/editor/contrib/wordHighlighter/browser/wordHighlighter.js';
+import 'monaco-editor/esm/vs/editor/contrib/contextmenu/browser/contextmenu.js';
+import 'monaco-editor/esm/vs/editor/contrib/clipboard/browser/clipboard.js';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api.js';
 import type {
   DiagramDocumentDto,
@@ -177,7 +186,7 @@ function registerLanguage(monaco: MonacoApi): void {
       'editor.lineHighlightBackground': '#f3f5fc',
       'editor.selectionBackground': '#dce4ff',
       'editor.inactiveSelectionBackground': '#e9edff',
-      'editorCursor.foreground': '#3349a4',
+      'editorCursor.foreground': '#3B82F6',
       'editorCursor.background': '#ffffff',
       'editor.selectionHighlightBackground': '#e9edff',
       'editorGutter.background': '#f7f8fc',
@@ -563,7 +572,7 @@ export class DslEditor implements OnDestroy {
         fontSize: this.fontSize(),
         lineHeight: 20,
         fontFamily: "'JetBrains Mono', 'Fira Code', Consolas, 'DejaVu Sans Mono', monospace",
-        cursorBlinking: 'smooth',
+        cursorBlinking: 'blink',
         cursorStyle: 'line',
         cursorWidth: 2,
         editContext: false,

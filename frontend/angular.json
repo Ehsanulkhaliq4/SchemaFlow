@@ -24,6 +24,9 @@
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
             "inlineStyleLanguage": "scss",
+            "loader": {
+              ".ttf": "dataurl"
+            },
             "allowedCommonJsDependencies": [
               "mousetrap",
               "html2canvas",
@@ -40,7 +43,7 @@
             ],
             "styles": [
               "node_modules/@angular/material/prebuilt-themes/azure-blue.css",
-              "node_modules/monaco-editor/esm/vs/editor/browser/controller/editContext/textArea/textAreaEditContext.css",
+              "node_modules/monaco-editor/min/vs/editor/editor.main.css",
               "src/styles.scss"
             ]
           },
