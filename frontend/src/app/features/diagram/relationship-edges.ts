@@ -163,7 +163,9 @@ export function relationshipCardinalitySymbol(cardinality: Cardinality): string 
     case 'MANY_TO_MANY':
       return 'N:M';
     case 'ONE_TO_MANY':
+      return '1:N';
     case 'MANY_TO_ONE':
+      return 'N:1';
     default:
       return '1:N';
   }

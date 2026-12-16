@@ -42,9 +42,8 @@
   height: 38px;
   place-items: center;
   border-radius: 11px;
-  background: linear-gradient(140deg, #1e3a8a 0%, var(--sf-blue) 58%, var(--sf-cyan) 100%);
-  color: #fff;
-  box-shadow: 0 4px 12px rgb(59 130 246 / 28%), inset 0 1px rgb(255 255 255 / 28%);
+  object-fit: cover;
+  box-shadow: 0 4px 12px rgb(59 130 246 / 22%);
 }
 
 .brand-copy {

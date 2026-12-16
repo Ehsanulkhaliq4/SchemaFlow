@@ -5,6 +5,18 @@ export interface ColumnConnection {
   targetColumnId: string;
 }
 
+export function routeVerticesForDrag(
+  routePoints: ReadonlyArray<{ x: number; y: number }>,
+): Array<{ x: number; y: number }> {
+  const intermediate = routePoints.slice(1, -1).map(({ x, y }) => ({ x, y }));
+  if (intermediate.length === 0 && routePoints.length > 1) {
+    const start = routePoints[0];
+    const end = routePoints[routePoints.length - 1];
+    intermediate.push({ x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 });
+  }
+  return intermediate;
+}
+
 export function normalizePortConnection(
   sourceTableId: string | null | undefined,
   sourcePortId: string | null | undefined,
@@ -39,7 +51,7 @@ export function canvasInteractions(connectMode: boolean) {
     nodeMovable: true,
     edgeMovable: !connectMode,
     edgeLabelMovable: false,
-    arrowheadMovable: connectMode,
+    arrowheadMovable: true,
     vertexMovable: !connectMode,
     vertexAddable: !connectMode,
     vertexDeletable: !connectMode,

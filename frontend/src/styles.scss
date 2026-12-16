@@ -8,7 +8,9 @@ html {
 
   /* SchemaFlow brand palette */
   --sf-navy: #111827;
-  --sf-deep-canvas: #0b1020;
+  --sf-canvas: #f5f8ff;
+  --sf-canvas-grid: #dce6f3;
+  --sf-deep-canvas: var(--sf-canvas);
   --sf-blue: #3b82f6;
   --sf-cyan: #06b6d4;
   --sf-violet: #8b5cf6;
@@ -699,7 +701,8 @@ a:focus-visible {
   gap: 10px;
   min-width: 230px;
   padding: 12px 14px;
-  background: var(--sf-surface-subtle);
+  border-bottom: 1px solid color-mix(in srgb, var(--sf-blue) 14%, white);
+  background: linear-gradient(135deg, #eff6ff 0%, #f8fbff 60%, #eef7ff 100%);
 }
 .avatar.lg {
   flex-basis: 36px;

@@ -66,9 +66,7 @@ function loadUiState(): UiState {
     }
     const saved = JSON.parse(raw) as Partial<UiState>;
     const mode: WorkspaceMode =
-      saved.workspaceMode === 'DOCUMENT' || saved.workspaceMode === 'BOTH' || saved.workspaceMode === 'CANVAS'
-        ? saved.workspaceMode
-        : DEFAULT_UI_STATE.workspaceMode;
+      saved.workspaceMode === 'CANVAS' ? 'CANVAS' : DEFAULT_UI_STATE.workspaceMode;
     const visibility: RelationshipVisibility =
       saved.relationshipVisibility === 'DATABASE_ONLY' ||
       saved.relationshipVisibility === 'APPLICATION_ONLY' ||

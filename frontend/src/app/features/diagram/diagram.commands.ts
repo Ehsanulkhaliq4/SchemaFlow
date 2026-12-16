@@ -52,6 +52,49 @@ export function emptyDocument(
   };
 }
 
+function clearRelationshipRouteVertices(
+  document: DiagramDocumentDto,
+  relationshipIds: ReadonlySet<string>,
+): DiagramDocumentDto {
+  const currentMeta = document.canvas.relationshipMeta;
+  if (!currentMeta || !relationshipIds.size) {
+    return document;
+  }
+
+  const relationshipMeta = { ...currentMeta };
+  let changed = false;
+  for (const id of relationshipIds) {
+    const meta = currentMeta[id];
+    if (!meta?.routeVertices?.length) {
+      continue;
+    }
+    const nextMeta = { ...meta };
+    delete nextMeta.routeVertices;
+    relationshipMeta[id] = nextMeta;
+    changed = true;
+  }
+
+  return changed
+    ? { ...document, canvas: { ...document.canvas, relationshipMeta } }
+    : document;
+}
+
+function clearRoutesForMovedTables(
+  document: DiagramDocumentDto,
+  movedTableIds: ReadonlySet<string>,
+): DiagramDocumentDto {
+  const relationshipIds = new Set(
+    document.relationships
+      .filter(
+        (relationship) =>
+          movedTableIds.has(relationship.sourceTableId) ||
+          movedTableIds.has(relationship.targetTableId),
+      )
+      .map((relationship) => relationship.id),
+  );
+  return clearRelationshipRouteVertices(document, relationshipIds);
+}
+
 function typeArgsFor(dataType: string): Record<string, unknown> {
   const match = /\((\d+)(?:\s*,\s*(\d+))?\)/.exec(dataType);
   if (!match) {
@@ -635,7 +678,10 @@ export function moveService(
   const services = servicesOf(document).map((item) =>
     item.id === id ? { ...item, x, y } : item,
   );
-  return { ...document, tables, canvas: { ...document.canvas, services } };
+  return clearRoutesForMovedTables(
+    { ...document, tables, canvas: { ...document.canvas, services } },
+    new Set(service.tableIds),
+  );
 }
 
 export function toggleService(document: DiagramDocumentDto, id: string): DiagramDocumentDto {
@@ -826,7 +872,10 @@ export function moveTable(
   if (!current || (current.x === x && current.y === y)) {
     return document;
   }
-  const moved = updateTable(document, id, { x, y });
+  const moved = clearRoutesForMovedTables(
+    updateTable(document, id, { x, y }),
+    new Set([id]),
+  );
   const service = servicesOf(moved).find((item) => item.tableIds.includes(id));
   return service ? setServices(moved, servicesOf(moved).map((item) => (item.id === service.id ? boundsForService(moved, item) : item))) : moved;
 }
@@ -1131,6 +1180,11 @@ export function updateRelationship(
   ) {
     return document;
   }
+  const endpointsChanged =
+    updated.sourceTableId !== current.sourceTableId ||
+    updated.sourceColumnId !== current.sourceColumnId ||
+    updated.targetTableId !== current.targetTableId ||
+    updated.targetColumnId !== current.targetColumnId;
   const markerCleared = updated.kind === current.kind
     ? document
     : clearTopologyManagedMetadata(document, id);
@@ -1140,7 +1194,9 @@ export function updateRelationship(
       relationship.id === id ? updated : relationship,
     ),
   });
-  return next;
+  return endpointsChanged
+    ? clearRelationshipRouteVertices(next, new Set([id]))
+    : next;
 }
 
 export function updateRelationshipRoute(

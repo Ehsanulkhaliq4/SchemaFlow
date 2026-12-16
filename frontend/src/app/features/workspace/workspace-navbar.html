@@ -12,7 +12,7 @@
     </button>
 
     <div class="brand-lockup" aria-label="SchemaFlow workspace">
-      <span class="brand-mark"><app-icon name="workflow" [size]="19" [strokeWidth]="2" /></span>
+      <img class="brand-mark" src="/favicon.svg?v=4" alt="" />
       <span class="brand-copy">
         <strong>SchemaFlow</strong>
         <small>Design Studio</small>
@@ -74,26 +74,6 @@
     <div class="mode-switch" role="group" aria-label="Workspace mode">
       <button
         type="button"
-        [class.active]="ui.workspaceMode() === 'DOCUMENT'"
-        (click)="setMode('DOCUMENT')"
-        matTooltip="Document mode — DSL editor only"
-        aria-label="Document mode"
-      >
-        <app-icon name="file-code-2" [size]="14" />
-        <span class="mode-label">Document</span>
-      </button>
-      <button
-        type="button"
-        [class.active]="ui.workspaceMode() === 'BOTH'"
-        (click)="setMode('BOTH')"
-        matTooltip="Split mode — DSL and canvas side by side"
-        aria-label="Split mode"
-      >
-        <app-icon name="columns-3" [size]="14" />
-        <span class="mode-label">Both</span>
-      </button>
-      <button
-        type="button"
         [class.active]="ui.workspaceMode() === 'CANVAS'"
         (click)="setMode('CANVAS')"
         matTooltip="Canvas mode — diagram only"
@@ -101,6 +81,16 @@
       >
         <app-icon name="workflow" [size]="14" />
         <span class="mode-label">Canvas</span>
+      </button>
+      <button
+        type="button"
+        [class.active]="ui.workspaceMode() === 'BOTH'"
+        (click)="setMode('BOTH')"
+        matTooltip="Canvas and document side by side"
+        aria-label="Canvas and document mode"
+      >
+        <app-icon name="columns-3" [size]="14" />
+        <span class="mode-label">Canvas + Document</span>
       </button>
     </div>
 

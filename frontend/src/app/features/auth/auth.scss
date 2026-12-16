@@ -40,8 +40,13 @@
   padding: clamp(22px, 2.4vw, 32px);
   border: 1px solid var(--sf-border);
   border-radius: 22px;
-  background: var(--sf-surface);
-  box-shadow: 0 24px 60px rgb(15 23 42 / 11%), 0 1px 3px rgb(15 23 42 / 5%);
+  background: linear-gradient(145deg, #fff 0%, #f5f9ff 68%, #edf5ff 100%);
+  box-shadow: 0 20px 48px rgb(15 23 42 / 9%), 0 1px 3px rgb(15 23 42 / 5%);
+  transition: box-shadow 180ms ease, border-color 180ms ease;
+}
+.auth-panel:focus-within {
+  border-color: color-mix(in srgb, var(--sf-blue) 34%, var(--sf-border));
+  box-shadow: 0 22px 52px rgb(15 23 42 / 11%), 0 0 0 3px rgb(59 130 246 / 8%);
 }
 
 .panel-head {
@@ -123,6 +128,10 @@ mat-form-field {
   margin-top: 4px;
   gap: 7px;
   font-size: 12.5px;
+}
+.auth-submit:focus-visible {
+  outline: 3px solid rgb(59 130 246 / 32%);
+  outline-offset: 3px;
 }
 .btn-spinner {
   width: 14px;

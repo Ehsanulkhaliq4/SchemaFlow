@@ -42,7 +42,11 @@ import {
   servicesOf,
   setLayout,
 } from './diagram.commands';
-import { canvasInteractions, normalizePortConnection } from './diagram-interactions';
+import {
+  canvasInteractions,
+  normalizePortConnection,
+  routeVerticesForDrag,
+} from './diagram-interactions';
 import { nextCanvasZoom } from './diagram-zoom';
 import { NameDialog, type NameDialogData, type NameDialogResult } from './name-dialog';
 import { parseDsl, serializeDsl } from '../dsl/dsl-parser';
@@ -51,6 +55,7 @@ import {
   isDuplicateConnection,
   portSignature,
   relationshipColor,
+  relationshipRoutingConfig,
   relationshipStrokeDasharray,
   relationshipEdgeSpecs,
   relationshipLabel,
@@ -189,7 +194,7 @@ function matches(table: TableDto, query: string): boolean {
     ></div>
 
     <div class="floating-toolbar" role="toolbar" aria-label="Canvas tools">
-      <button mat-icon-button (click)="selectMode()" matTooltip="Select a relationship, add a route handle, then drag it (V)" [class.active]="!panMode && !connectMode">
+      <button mat-icon-button (click)="selectMode()" matTooltip="Select a relationship to move its path or drag a colored endpoint to a valid column port (V)" [class.active]="!panMode && !connectMode">
         <app-icon name="mouse-pointer-2" [size]="16" />
       </button>
       <button mat-icon-button (click)="togglePanMode()" matTooltip="Move / pan canvas (H)" [class.active]="panMode">
@@ -252,7 +257,7 @@ function matches(table: TableDto, query: string): boolean {
       position: relative;
       overflow: hidden;
       background: transparent;
-      color: #e2e8f0;
+      color: var(--sf-text-secondary);
       font-family: 'Inter', 'Segoe UI', sans-serif;
     }
     .canvas-topbar {
@@ -261,21 +266,20 @@ function matches(table: TableDto, query: string): boolean {
       align-items: center;
       gap: 4px;
       padding: 0 12px;
-      border-bottom: 1px solid rgb(148 163 184 / 14%);
-      background: rgb(12 19 38 / 92%);
+      border-bottom: 1px solid var(--sf-border);
+      background: rgb(255 255 255 / 96%);
       font-size: 12px;
       z-index: 3;
-      box-shadow: 0 1px 0 rgb(255 255 255 / 3%);
-      backdrop-filter: blur(8px);
+      box-shadow: 0 1px 0 rgb(15 23 42 / 3%);
     }
     .canvas-name {
       overflow: hidden;
       max-width: 240px;
       padding: 4px 10px;
-      border: 1px solid rgb(96 165 250 / 20%);
+      border: 1px solid color-mix(in srgb, var(--sf-blue) 18%, white);
       border-radius: 8px;
-      background: rgb(59 130 246 / 12%);
-      color: #dbeafe;
+      background: var(--sf-blue-soft);
+      color: #1e40af;
       font-weight: 600;
       letter-spacing: 0.01em;
       white-space: nowrap;
@@ -285,13 +289,13 @@ function matches(table: TableDto, query: string): boolean {
     .zoom-percent {
       min-width: 48px;
       text-align: center;
-      color: #94a3b8;
+      color: var(--sf-text-muted);
       font-size: 11px;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
     }
     .canvas-topbar button {
-      color: #94a3b8;
+      color: var(--sf-text-muted);
       font-size: 11px;
       font-weight: 600;
       min-width: 0;
@@ -299,17 +303,17 @@ function matches(table: TableDto, query: string): boolean {
       border-radius: 8px;
       transition: background 150ms ease, color 150ms ease;
     }
-    .canvas-topbar button:hover:not(:disabled) { background: rgb(148 163 184 / 12%); color: #f1f5f9; }
-    .canvas-topbar button:disabled { color: rgb(148 163 184 / 38%); }
+    .canvas-topbar button:hover:not(:disabled) { background: var(--sf-surface-hover); color: var(--sf-text); }
+    .canvas-topbar button:disabled { color: var(--sf-text-subtle); }
     .x6-host {
       flex: 1 1 auto;
       width: 100%;
       min-width: 0;
       min-height: 0;
       overflow: hidden;
-      background-color: var(--sf-deep-canvas, #0b1020);
+      background-color: var(--sf-canvas, #f4f7fb);
       background-image:
-        radial-gradient(circle at 1px 1px, rgb(148 163 184 / 22%) 1px, transparent 1px);
+        radial-gradient(circle at 1px 1px, var(--sf-canvas-grid, #d7e0ed) 1px, transparent 1px);
       background-size: 24px 24px;
     }
     .x6-host.no-grid { background-image: none; }
@@ -322,34 +326,32 @@ function matches(table: TableDto, query: string): boolean {
       flex-direction: column;
       gap: 2px;
       padding: 6px;
-      border: 1px solid rgb(148 163 184 / 16%);
+      border: 1px solid var(--sf-border);
       border-radius: 14px;
-      background: rgb(17 24 39 / 88%);
-      box-shadow: 0 18px 40px rgb(2 6 23 / 45%), 0 2px 6px rgb(2 6 23 / 30%);
-      backdrop-filter: blur(10px);
+      background: rgb(255 255 255 / 96%);
+      box-shadow: 0 12px 30px rgb(15 23 42 / 12%), 0 2px 6px rgb(15 23 42 / 6%);
     }
-    .floating-toolbar button { color: #94a3b8; border-radius: 10px; transition: background 150ms ease, color 150ms ease; }
-    .floating-toolbar button:hover:not(:disabled) { color: #f1f5f9; background: rgb(148 163 184 / 12%); }
-    .floating-toolbar button:disabled { color: rgb(148 163 184 / 32%); }
+    .floating-toolbar button { color: var(--sf-text-muted); border-radius: 10px; transition: background 150ms ease, color 150ms ease; }
+    .floating-toolbar button:hover:not(:disabled) { color: var(--sf-text); background: var(--sf-surface-hover); }
+    .floating-toolbar button:disabled { color: var(--sf-text-subtle); }
     .floating-toolbar button.active {
-      color: #bfdbfe;
-      background: rgb(59 130 246 / 20%);
-      box-shadow: inset 0 0 0 1px rgb(96 165 250 / 28%);
+      color: var(--sf-blue-hover);
+      background: var(--sf-blue-soft);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sf-blue) 26%, transparent);
     }
-    .floating-toolbar mat-divider { border-top-color: rgb(148 163 184 / 16%); margin: 4px 6px; }
+    .floating-toolbar mat-divider { border-top-color: var(--sf-border); margin: 4px 6px; }
     .connect-hint {
       position: absolute;
       top: 58px;
       left: 62px;
       z-index: 4;
       padding: 8px 12px;
-      border: 1px solid rgb(96 165 250 / 24%);
+      border: 1px solid color-mix(in srgb, var(--sf-blue) 24%, white);
       border-radius: 10px;
-      background: rgb(15 23 42 / 92%);
-      color: #dbeafe;
+      background: #fff;
+      color: var(--sf-text-secondary);
       font-size: 11px;
-      box-shadow: 0 12px 28px rgb(2 6 23 / 35%);
-      backdrop-filter: blur(8px);
+      box-shadow: var(--sf-shadow-md);
     }
     .fullscreen-error {
       position: absolute;
@@ -357,10 +359,10 @@ function matches(table: TableDto, query: string): boolean {
       right: 12px;
       z-index: 5;
       padding: 6px 10px;
-      border: 1px solid rgb(248 113 113 / 30%);
+      border: 1px solid #fecaca;
       border-radius: 8px;
-      background: rgb(69 10 10 / 90%);
-      color: #fecaca;
+      background: var(--sf-danger-soft);
+      color: #b91c1c;
       font-size: 11px;
     }
     .minimap {
@@ -370,11 +372,11 @@ function matches(table: TableDto, query: string): boolean {
       z-index: 4;
       width: 190px;
       height: 120px;
-      border: 1px solid rgb(148 163 184 / 18%);
+      border: 1px solid var(--sf-border);
       border-radius: 12px;
       overflow: hidden;
-      background: rgb(12 19 38 / 92%);
-      box-shadow: 0 16px 36px rgb(2 6 23 / 42%);
+      background: #fff;
+      box-shadow: var(--sf-shadow-md);
     }
     .minimap.hidden { display: none; }
     .minimap ::ng-deep .x6-widget-minimap {
@@ -384,15 +386,35 @@ function matches(table: TableDto, query: string): boolean {
       box-shadow: none;
     }
     .minimap ::ng-deep .x6-widget-minimap-viewport {
-      border-color: #22d3ee;
-      background: rgb(34 211 238 / 8%);
+      border-color: var(--sf-blue);
+      background: rgb(59 130 246 / 8%);
     }
     .minimap ::ng-deep .x6-widget-minimap-viewport-zoom {
-      background: #0b1020;
-      border-color: #22d3ee;
+      background: #fff;
+      border-color: var(--sf-blue);
     }
     .context-anchor { position: absolute; width: 1px; height: 1px; pointer-events: none; }
-    .x6-host.connecting ::ng-deep .magnet circle { stroke: var(--app-primary); r: 7; filter: drop-shadow(0 0 4px rgba(64,88,181,0.5)); }
+    .x6-host ::ng-deep .x6-available-magnet {
+      filter: drop-shadow(0 0 4px rgb(37 99 235 / 38%));
+    }
+    .x6-host ::ng-deep .x6-available-node {
+      filter: drop-shadow(0 0 5px rgb(37 99 235 / 24%));
+    }
+    .x6-host ::ng-deep circle.x6-available-magnet {
+      r: 8;
+      stroke: var(--sf-blue-hover);
+      stroke-width: 2.5;
+      fill: #fff;
+    }
+    .x6-host ::ng-deep .x6-edge .x6-edge-wrap {
+      stroke: transparent;
+      stroke-width: 16;
+      cursor: grab;
+      pointer-events: stroke;
+    }
+    .x6-host ::ng-deep .x6-edge.edge-moving .x6-edge-wrap {
+      cursor: grabbing;
+    }
   `,
 })
 export class DiagramCanvas implements OnDestroy {
@@ -420,6 +442,7 @@ export class DiagramCanvas implements OnDestroy {
   private lastNodeDataSignature = '';
   private lastPortSignatures = new Map<string, string>();
   private lastHighlightKey = '';
+  private toolsEdge: X6Edge | null = null;
   private lastDocumentId = '';
   private tempEdgeSequence = 0;
   private readonly tempEdgeIds = new Set<string>();
@@ -446,6 +469,7 @@ export class DiagramCanvas implements OnDestroy {
     const grid = this.ui.showGrid();
     if (this.graph && document) {
       this.reconcile(document, visibility, selection, multiSelection, hovered, hiddenServices, query);
+      this.updateSelectedRelationshipTools();
       if (grid) {
         this.graph.grid.show();
       } else {
@@ -559,6 +583,7 @@ export class DiagramCanvas implements OnDestroy {
     this.panMode = false;
     this.cleanupTempEdges();
     this.togglePanning();
+    this.updateSelectedRelationshipTools();
   }
 
   togglePanMode(): void {
@@ -566,6 +591,7 @@ export class DiagramCanvas implements OnDestroy {
     this.connectMode = false;
     this.cleanupTempEdges();
     this.togglePanning();
+    this.updateSelectedRelationshipTools();
   }
 
   toggleConnectMode(): void {
@@ -573,6 +599,7 @@ export class DiagramCanvas implements OnDestroy {
     this.panMode = false;
     this.cleanupTempEdges();
     this.togglePanning();
+    this.updateSelectedRelationshipTools();
   }
 
   async toggleFullscreen(): Promise<void> {
@@ -887,7 +914,12 @@ export class DiagramCanvas implements OnDestroy {
       width: this.host.nativeElement.clientWidth || 900,
       height: this.host.nativeElement.clientHeight || 600,
       background: { color: 'transparent' },
-      grid: { visible: true, type: 'dot', args: { color: 'rgba(148, 163, 184, 0.24)', thickness: 1 } },
+      grid: {
+        size: 24,
+        visible: true,
+        type: 'dot',
+        args: { color: 'rgba(100, 116, 139, 0.14)', thickness: 1 },
+      },
       interacting: () => canvasInteractions(this.connectMode),
       connecting: {
         snap: { radius: 24 },
@@ -1010,8 +1042,7 @@ export class DiagramCanvas implements OnDestroy {
       this.blurActiveField();
       this.store.select({ kind: 'relationship', id: edge.id });
       this.ui.openRightSidebar();
-      graph.getEdges().forEach((item) => item.removeTools());
-      edge.addTools({ name: 'vertices' });
+      this.updateSelectedRelationshipTools();
     });
     graph.on('edge:dblclick', ({ edge }: { edge: X6Edge }) => {
       this.store.focus({ kind: 'relationship', id: edge.id });
@@ -1019,6 +1050,7 @@ export class DiagramCanvas implements OnDestroy {
     graph.on('blank:click', () => {
       this.blurActiveField();
       this.store.select(null);
+      this.updateSelectedRelationshipTools();
     });
     graph.on('node:mouseenter', ({ node }: { node: X6Node }) => this.hovered.set(node.id));
     graph.on('node:mouseleave', () => this.hovered.set(null));
@@ -1041,6 +1073,7 @@ export class DiagramCanvas implements OnDestroy {
       this.contextSelection.set({ kind: 'relationship', id: edge.id });
       this.store.select({ kind: 'relationship', id: edge.id });
       this.ui.openRightSidebar();
+      this.updateSelectedRelationshipTools();
       this.openContextMenu(e);
     });
     graph.on('blank:contextmenu', ({ e }: { e: MouseEvent }) => {
@@ -1081,6 +1114,23 @@ export class DiagramCanvas implements OnDestroy {
     });
     graph.on('node:mouseup', () => this.finishNodeDrag(graph));
     graph.on('edge:mouseup', ({ edge }: { edge: X6Edge }) => {
+      this.store.updateRelationshipRoute(edge.id, edge.getVertices());
+      cleanupAfterDrag();
+    });
+    graph.on('edge:move', ({ edge }: { edge: X6Edge }) => {
+      if (edge.getVertices().length > 0) {
+        return;
+      }
+      const view = graph.findViewByCell(edge);
+      if (!view || !('routePoints' in view)) {
+        return;
+      }
+      const routePoints = (view as typeof view & {
+        routePoints: Array<{ x: number; y: number }>;
+      }).routePoints;
+      edge.setVertices(routeVerticesForDrag(routePoints));
+    });
+    graph.on('edge:moved', ({ edge }: { edge: X6Edge }) => {
       this.store.updateRelationshipRoute(edge.id, edge.getVertices());
       cleanupAfterDrag();
     });
@@ -1157,6 +1207,7 @@ export class DiagramCanvas implements OnDestroy {
   }
 
   private validateConnection(args: {
+    edge?: X6Edge | null;
     sourcePort?: string | null;
     targetPort?: string | null;
     sourceCell?: { id: string } | null;
@@ -1193,7 +1244,77 @@ export class DiagramCanvas implements OnDestroy {
       connection.targetTableId,
       connection.targetColumnId,
       kind,
+      args.edge?.id,
     );
+  }
+
+  private updateSelectedRelationshipTools(): void {
+    const graph = this.graph;
+    if (!graph) {
+      return;
+    }
+    const selection = this.store.selection();
+    const selectedCell =
+      selection?.kind === 'relationship' ? graph.getCellById(selection.id) : null;
+    const selectedEdge =
+      selectedCell?.isEdge() ? (selectedCell as X6Edge) : null;
+    if (this.toolsEdge && this.toolsEdge !== selectedEdge) {
+      this.toolsEdge.removeTools();
+    }
+    if (!selectedEdge || selectedEdge === this.toolsEdge) {
+      this.toolsEdge = selectedEdge;
+      return;
+    }
+
+    selectedEdge.addTools([
+      {
+        name: 'vertices',
+        args: {
+          stopPropagation: false,
+          attrs: {
+            r: 6,
+            fill: '#fff',
+            stroke: '#2563eb',
+            'stroke-width': 2,
+            cursor: 'move',
+          },
+          onChanged: ({ edge }: { edge: X6Edge }) =>
+            this.store.updateRelationshipRoute(edge.id, edge.getVertices()),
+        },
+      },
+      {
+        name: 'segments',
+        args: {
+          onChanged: ({ edge }: { edge: X6Edge }) =>
+            this.store.updateRelationshipRoute(edge.id, edge.getVertices()),
+        },
+      },
+      {
+        name: 'source-arrowhead',
+        args: {
+          attrs: {
+            d: 'M 0 0 m -7 0 a 7 7 0 1 0 14 0 a 7 7 0 1 0 -14 0',
+            fill: '#fff',
+            stroke: '#2563eb',
+            'stroke-width': 3,
+            cursor: 'grab',
+          },
+        },
+      },
+      {
+        name: 'target-arrowhead',
+        args: {
+          attrs: {
+            d: 'M 0 0 m -7 0 a 7 7 0 1 0 14 0 a 7 7 0 1 0 -14 0',
+            fill: '#fff',
+            stroke: '#d97706',
+            'stroke-width': 3,
+            cursor: 'grab',
+          },
+        },
+      },
+    ]);
+    this.toolsEdge = selectedEdge;
   }
 
   private onEdgeConnected({ edge, isNew }: { edge: X6Edge; isNew: boolean }): void {
@@ -1531,15 +1652,15 @@ export class DiagramCanvas implements OnDestroy {
         movable: false,
         attrs: {
           body: {
-            fill: '#1c2128',
-            stroke: '#f0b429',
+            fill: '#fffbeb',
+            stroke: '#d97706',
             strokeWidth: 1,
             rx: 8,
             ry: 8,
           },
           label: {
             text: annotation.text,
-            fill: '#f0f6fc',
+            fill: '#78350f',
             fontSize: 11,
             textWrap: { width: 200, ellipsis: true },
           },
@@ -1634,10 +1755,9 @@ export class DiagramCanvas implements OnDestroy {
         source: { cell: spec.sourceTableId, port: `out-${spec.sourceColumnId}` },
         target: { cell: spec.targetTableId, port: `in-${spec.targetColumnId}` },
         vertices: spec.vertices,
-        router: { name: 'manhattan', args: { padding: 20 } },
-        connector: { name: 'rounded', args: { radius: 8 } },
+        ...relationshipRoutingConfig(spec.routeStyle),
         zIndex: 1,
-        attrs: { line: this.edgeLineAttrs(spec) },
+        attrs: this.edgeAttrs(spec),
         labels: this.edgeLabels(spec),
       });
     }
@@ -1664,6 +1784,7 @@ export class DiagramCanvas implements OnDestroy {
   }
 
   private applyEdgeSpec(edge: X6Edge, spec: RelationshipEdgeSpec): void {
+    const routing = relationshipRoutingConfig(spec.routeStyle);
     const source = { cell: spec.sourceTableId, port: `out-${spec.sourceColumnId}` };
     const target = { cell: spec.targetTableId, port: `in-${spec.targetColumnId}` };
     const currentSource = edge.getSource() as { cell?: string; port?: string };
@@ -1684,7 +1805,9 @@ export class DiagramCanvas implements OnDestroy {
     ) {
       edge.setVertices(spec.vertices);
     }
-    edge.setAttrs({ line: this.edgeLineAttrs(spec) });
+    edge.setRouter(routing.router.name, routing.router.args);
+    edge.setConnector(routing.connector.name, routing.connector.args);
+    edge.setAttrs(this.edgeAttrs(spec));
     edge.setLabels(this.edgeLabels(spec));
   }
 
@@ -1699,6 +1822,18 @@ export class DiagramCanvas implements OnDestroy {
     };
   }
 
+  private edgeAttrs(spec: RelationshipEdgeSpec) {
+    return {
+      line: this.edgeLineAttrs(spec),
+      wrap: {
+        stroke: 'transparent',
+        strokeWidth: 16,
+        cursor: 'grab',
+        pointerEvents: 'stroke',
+      },
+    };
+  }
+
   private edgeLabels(spec: RelationshipEdgeSpec) {
     return [
       {
@@ -1706,8 +1841,8 @@ export class DiagramCanvas implements OnDestroy {
           text: {
             text: spec.label,
             fill: spec.color,
-            fontSize: 10,
-            fontWeight: 600,
+            fontSize: 11,
+            fontWeight: 700,
           },
           rect: { fill: '#ffffff', stroke: spec.color, rx: 4, ry: 4 },
         },
@@ -1830,8 +1965,8 @@ export class DiagramCanvas implements OnDestroy {
             text: {
               text: relationshipLabel(relationship, warning),
               fill: relationshipColor(relationship),
-              fontSize: 10,
-              fontWeight: 600,
+              fontSize: 11,
+              fontWeight: 700,
             },
             rect: { fill: '#ffffff', stroke: relationshipColor(relationship), rx: 4, ry: 4 },
           },
