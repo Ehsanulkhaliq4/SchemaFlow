@@ -21,8 +21,12 @@ import { DiagramStore } from '../../state/diagram.store';
       [class.matched]="matched()"
       [class.related]="related()"
       [class.collapsed]="meta()?.collapsed"
+      [class.preview-source]="previewRole() === 'source'"
+      [class.preview-target]="previewRole() === 'target'"
+      [class.preview-both]="previewRole() === 'both'"
       [style.width.px]="table().width"
       [style.--table-color]="meta()?.color || table().fillColor || '#60a5fa'"
+      [style.--preview-color]="previewColor() || null"
     >
       <div class="table-header" (click)="selectTable($event)">
         <mat-icon class="table-icon" aria-hidden="true">{{ meta()?.icon || 'table_chart' }}</mat-icon>
@@ -43,6 +47,7 @@ import { DiagramStore } from '../../state/diagram.store';
             <div
               class="column-row"
               [class.highlighted]="isHighlighted(column)"
+              [class.preview-highlight]="isPreviewColumn(column)"
               [class.foreign]="isForeignKey(column)"
               (click)="selectColumn(column, $event)"
               (contextmenu)="columnContext($event, column)"
@@ -81,6 +86,14 @@ import { DiagramStore } from '../../state/diagram.store';
     .table.selected { border-color: var(--app-primary); box-shadow: 0 0 0 2px rgb(64 88 181 / 20%), 0 8px 18px rgb(30 45 75 / 18%); }
     .table.matched { border-color: #f59e0b; }
     .table.related { border-color: var(--app-primary); box-shadow: 0 0 0 1px rgb(64 88 181 / 22%); }
+    .table.preview-source,
+    .table.preview-target,
+    .table.preview-both {
+      border-color: var(--preview-color, var(--sf-blue-hover));
+      box-shadow:
+        0 0 0 2px color-mix(in srgb, var(--preview-color, #2563eb) 22%, transparent),
+        0 8px 20px rgb(30 45 75 / 16%);
+    }
     .table-header {
       height: 34px;
       display: flex;
@@ -122,6 +135,14 @@ import { DiagramStore } from '../../state/diagram.store';
     }
     .column-row:hover { background: var(--app-surface-soft); }
     .column-row.highlighted { background: var(--app-primary-soft); border-left-color: var(--app-primary); }
+    .column-row.preview-highlight {
+      background: color-mix(in srgb, var(--preview-color, #2563eb) 11%, #ffffff);
+      border-left-color: var(--preview-color, #2563eb);
+    }
+    .column-row.preview-highlight .column-name {
+      color: color-mix(in srgb, var(--preview-color, #2563eb) 72%, #0f172a);
+      font-weight: 650;
+    }
     .column-row.foreign .column-name { color: #1e6f5c; }
     .key {
       min-width: 18px;
@@ -145,6 +166,9 @@ export class TableNode {
   readonly meta = input<TableVisualMeta | null>(null);
   readonly columnMeta = input<Record<string, ColumnVisualMeta>>({});
   readonly highlightedColumns = input<string[]>([]);
+  readonly previewRole = input<'source' | 'target' | 'both' | null>(null);
+  readonly previewColumns = input<string[]>([]);
+  readonly previewColor = input<string | null>(null);
   readonly matched = input(false);
   readonly related = input(false);
   readonly serviceName = input<string | null>(null);
@@ -187,6 +211,10 @@ export class TableNode {
 
   isHighlighted(column: ColumnDto): boolean {
     return this.highlightedColumns().includes(column.id);
+  }
+
+  isPreviewColumn(column: ColumnDto): boolean {
+    return this.previewColumns().includes(column.id);
   }
 
   isForeignKey(column: ColumnDto): boolean {

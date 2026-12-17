@@ -1,6 +1,7 @@
 import {
   afterNextRender,
   Component,
+  computed,
   effect,
   ElementRef,
   HostListener,
@@ -30,6 +31,7 @@ import { firstValueFrom } from 'rxjs';
 import type {
   CanvasAnnotation,
   DiagramDocumentDto,
+  RelationshipDto,
   ServiceMeta,
   TableDto,
   ViewportDto,
@@ -45,7 +47,6 @@ import {
 import {
   canvasInteractions,
   normalizePortConnection,
-  routeVerticesForDrag,
 } from './diagram-interactions';
 import { nextCanvasZoom } from './diagram-zoom';
 import { NameDialog, type NameDialogData, type NameDialogResult } from './name-dialog';
@@ -54,6 +55,7 @@ import {
   edgeSignature,
   isDuplicateConnection,
   portSignature,
+  relationshipCardinalitySymbol,
   relationshipColor,
   relationshipRoutingConfig,
   relationshipStrokeDasharray,
@@ -62,6 +64,14 @@ import {
   type RelationshipEdgeSpec,
   type RelationshipVisibility,
 } from './relationship-edges';
+import {
+  suggestRelationships,
+  suggestionPreviewColor,
+  suggestionToRelationship,
+  type RelationshipSuggestion,
+} from './relationship-suggestions';
+import { RelationshipSuggestionsPanel } from './relationship-suggestions-panel';
+import { registerSmartRelationshipRouter } from './relationship-router';
 import { nodeDataSignature } from './node-data';
 import { ServiceNode } from './service-node';
 import { IconComponent } from '../../shared/ui/icon';
@@ -99,9 +109,9 @@ const PORT_GROUPS = {
       circle: {
         r: 5,
         magnet: true,
-        stroke: '#3f51b5',
+        stroke: '#2563eb',
         fill: '#ffffff',
-        strokeWidth: 1.5,
+        strokeWidth: 1.75,
         cursor: 'crosshair',
       },
     },
@@ -113,9 +123,9 @@ const PORT_GROUPS = {
       circle: {
         r: 5,
         magnet: true,
-        stroke: '#f59e0b',
+        stroke: '#d97706',
         fill: '#ffffff',
-        strokeWidth: 1.5,
+        strokeWidth: 1.75,
         cursor: 'crosshair',
       },
     },
@@ -149,6 +159,7 @@ function matches(table: TableDto, query: string): boolean {
     MatDividerModule,
     MatMenuModule,
     MatTooltipModule,
+    RelationshipSuggestionsPanel,
   ],
   template: `
     <div class="canvas-topbar">
@@ -157,7 +168,7 @@ function matches(table: TableDto, query: string): boolean {
       <button mat-button (click)="zoomOut()" [disabled]="!store.hasDocument()" matTooltip="Zoom out">
         <app-icon name="minus" [size]="15" />
       </button>
-      <span class="zoom-percent">{{ zoomPercent }}%</span>
+      <span class="zoom-percent">{{ zoomPercent() }}%</span>
       <button mat-button (click)="zoomIn()" [disabled]="!store.hasDocument()" matTooltip="Zoom in">
         <app-icon name="plus" [size]="15" />
       </button>
@@ -166,6 +177,11 @@ function matches(table: TableDto, query: string): boolean {
       </button>
       <button mat-button [matMenuTriggerFor]="layoutMenu" [disabled]="!store.hasDocument()">
         <app-icon name="list-tree" [size]="15" /> Layout
+      </button>
+      <button mat-button class="suggest-button" (click)="openRelationshipSuggestions()"
+              [disabled]="!store.hasDocument()" [class.active]="suggestionsOpen()"
+              matTooltip="Analyze the schema and suggest missing relationships">
+        <app-icon name="sparkles" [size]="15" /> Suggest Relationships
       </button>
       <button mat-icon-button (click)="toggleFullscreen()"
               [matTooltip]="fullscreen ? 'Exit full screen' : 'Expand canvas to full screen'"
@@ -215,6 +231,11 @@ function matches(table: TableDto, query: string): boolean {
       <button mat-icon-button (click)="addServiceGroup()" [disabled]="!store.hasDocument()" matTooltip="Add service group">
         <app-icon name="layers" [size]="16" />
       </button>
+      <button mat-icon-button (click)="openRelationshipSuggestions()" [disabled]="!store.hasDocument()"
+              [class.active]="suggestionsOpen()" matTooltip="Suggest Relationships"
+              aria-label="Suggest Relationships">
+        <app-icon name="sparkles" [size]="16" />
+      </button>
       <mat-divider />
       <button mat-icon-button (click)="deleteSelected()" [disabled]="!store.selection()" matTooltip="Delete selection (Delete)">
         <app-icon name="trash-2" [size]="16" />
@@ -232,7 +253,18 @@ function matches(table: TableDto, query: string): boolean {
     @if (fullscreenError) {
       <div class="fullscreen-error" role="alert">{{ fullscreenError }}</div>
     }
-    <div #minimap class="minimap" [class.hidden]="!ui.showMinimap()"></div>
+    @if (suggestionsOpen()) {
+      <app-relationship-suggestions-panel
+        [suggestions]="suggestions()"
+        [previewId]="previewedSuggestion()?.id ?? null"
+        (preview)="previewSuggestion($event)"
+        (accept)="acceptSuggestion($event)"
+        (reject)="rejectSuggestion($event)"
+        (acceptAll)="acceptAllSuggestions()"
+        (dismiss)="closeRelationshipSuggestions()"
+      />
+    }
+    <div #minimap class="minimap" [class.hidden]="!ui.showMinimap() || suggestionsOpen()"></div>
     <div #contextAnchor class="context-anchor" [style.left.px]="contextX" [style.top.px]="contextY"></div>
     <mat-menu #contextMenu="matMenu">
       <button mat-menu-item (click)="contextAction('table')"><app-icon name="table-2" [size]="15" /> Add table here</button>
@@ -305,6 +337,20 @@ function matches(table: TableDto, query: string): boolean {
     }
     .canvas-topbar button:hover:not(:disabled) { background: var(--sf-surface-hover); color: var(--sf-text); }
     .canvas-topbar button:disabled { color: var(--sf-text-subtle); }
+    .canvas-topbar .suggest-button {
+      color: var(--sf-blue-hover);
+      background: var(--sf-blue-soft);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sf-blue) 18%, transparent);
+    }
+    .canvas-topbar .suggest-button:hover:not(:disabled) {
+      color: #1d4ed8;
+      background: #dbeafe;
+    }
+    .canvas-topbar .suggest-button.active {
+      color: #fff;
+      background: var(--sf-blue-hover);
+      box-shadow: 0 2px 8px rgb(37 99 235 / 24%);
+    }
     .x6-host {
       flex: 1 1 auto;
       width: 100%;
@@ -401,19 +447,39 @@ function matches(table: TableDto, query: string): boolean {
       filter: drop-shadow(0 0 5px rgb(37 99 235 / 24%));
     }
     .x6-host ::ng-deep circle.x6-available-magnet {
-      r: 8;
+      r: 7.5;
       stroke: var(--sf-blue-hover);
       stroke-width: 2.5;
       fill: #fff;
     }
+    .x6-host ::ng-deep .x6-available-magnet.x6-magnet-adsorbed {
+      r: 9;
+      stroke: #16a34a;
+      stroke-width: 3;
+      fill: #ecfdf5;
+      filter: drop-shadow(0 0 5px rgb(22 163 74 / 45%));
+    }
     .x6-host ::ng-deep .x6-edge .x6-edge-wrap {
       stroke: transparent;
       stroke-width: 16;
-      cursor: grab;
+      cursor: pointer;
       pointer-events: stroke;
     }
-    .x6-host ::ng-deep .x6-edge.edge-moving .x6-edge-wrap {
+    .x6-host ::ng-deep .x6-edge-tool {
+      cursor: grab;
+    }
+    .x6-host ::ng-deep .x6-edge-tool:active {
       cursor: grabbing;
+    }
+    .x6-host ::ng-deep .x6-edge-tool-segment {
+      cursor: grab;
+    }
+    .x6-host ::ng-deep .x6-edge-tool-vertices circle {
+      filter: drop-shadow(0 1px 2px rgb(15 23 42 / 22%));
+    }
+    @media (max-width: 900px) {
+      .canvas-topbar .suggest-button { gap: 4px; padding: 0 8px; font-size: 10px; }
+      .canvas-topbar { overflow-x: auto; }
     }
   `,
 })
@@ -443,16 +509,31 @@ export class DiagramCanvas implements OnDestroy {
   private lastPortSignatures = new Map<string, string>();
   private lastHighlightKey = '';
   private toolsEdge: X6Edge | null = null;
+  private previewEdgeId: string | null = null;
+  private suppressVertexPersistCount = 0;
+  private pendingVertexPersistEdgeId: string | null = null;
   private lastDocumentId = '';
   private tempEdgeSequence = 0;
   private readonly tempEdgeIds = new Set<string>();
   private viewCleanupScheduled = false;
   private readonly hovered = signal<string | null>(null);
   private readonly contextSelection = signal<DiagramSelection | null>(null);
+  private readonly rejectedSuggestionIds = signal<ReadonlySet<string>>(new Set());
+
+  readonly suggestionsOpen = signal(false);
+  readonly previewedSuggestion = signal<RelationshipSuggestion | null>(null);
+  readonly suggestions = computed<RelationshipSuggestion[]>(() => {
+    const document = this.store.document();
+    if (!document) {
+      return [];
+    }
+    const rejected = this.rejectedSuggestionIds();
+    return suggestRelationships(document).filter((suggestion) => !rejected.has(suggestion.id));
+  });
 
   panMode = false;
   connectMode = false;
-  zoomPercent = 100;
+  readonly zoomPercent = signal(100);
   contextX = 0;
   contextY = 0;
   fullscreen = false;
@@ -467,9 +548,20 @@ export class DiagramCanvas implements OnDestroy {
     const hiddenServices = this.ui.hiddenServiceIds();
     const query = this.ui.searchQuery();
     const grid = this.ui.showGrid();
+    const preview = this.suggestionsOpen() ? this.previewedSuggestion() : null;
     if (this.graph && document) {
-      this.reconcile(document, visibility, selection, multiSelection, hovered, hiddenServices, query);
+      this.reconcile(
+        document,
+        visibility,
+        selection,
+        multiSelection,
+        hovered,
+        hiddenServices,
+        query,
+        preview,
+      );
       this.updateSelectedRelationshipTools();
+      this.syncSuggestionPreview(preview);
       if (grid) {
         this.graph.grid.show();
       } else {
@@ -500,7 +592,7 @@ export class DiagramCanvas implements OnDestroy {
       target &&
       (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
         target.isContentEditable ||
-        target.closest('.monaco-editor'))
+        (typeof target.closest === 'function' && target.closest('.monaco-editor')))
     ) {
       return;
     }
@@ -518,6 +610,9 @@ export class DiagramCanvas implements OnDestroy {
     } else if ((event.ctrlKey || event.metaKey) && key === 's') {
       event.preventDefault();
     } else if (key === 'escape') {
+      if (this.suggestionsOpen()) {
+        this.closeRelationshipSuggestions();
+      }
       this.connectMode = false;
       this.panMode = false;
       this.togglePanning();
@@ -600,6 +695,68 @@ export class DiagramCanvas implements OnDestroy {
     this.cleanupTempEdges();
     this.togglePanning();
     this.updateSelectedRelationshipTools();
+  }
+
+  openRelationshipSuggestions(): void {
+    if (this.suggestionsOpen()) {
+      this.closeRelationshipSuggestions();
+      return;
+    }
+    this.selectMode();
+    this.rejectedSuggestionIds.set(new Set());
+    this.previewedSuggestion.set(null);
+    this.suggestionsOpen.set(true);
+  }
+
+  closeRelationshipSuggestions(): void {
+    this.previewedSuggestion.set(null);
+    this.suggestionsOpen.set(false);
+  }
+
+  previewSuggestion(id: string): void {
+    if (this.previewedSuggestion()?.id === id) {
+      this.previewedSuggestion.set(null);
+      return;
+    }
+    const suggestion = this.suggestions().find((item) => item.id === id) ?? null;
+    this.previewedSuggestion.set(suggestion);
+  }
+
+  rejectSuggestion(id: string): void {
+    const rejected = new Set(this.rejectedSuggestionIds());
+    rejected.add(id);
+    this.rejectedSuggestionIds.set(rejected);
+    if (this.previewedSuggestion()?.id === id) {
+      this.previewedSuggestion.set(null);
+    }
+  }
+
+  acceptSuggestion(id: string): void {
+    const suggestion = this.suggestions().find((item) => item.id === id);
+    if (!suggestion) {
+      return;
+    }
+    if (this.previewedSuggestion()?.id === id) {
+      this.previewedSuggestion.set(null);
+    }
+    this.store.addRelationship(
+      suggestionToRelationship(suggestion),
+      suggestion.kind === 'APPLICATION',
+    );
+  }
+
+  acceptAllSuggestions(): void {
+    const pending = [...this.suggestions()];
+    if (pending.length === 0) {
+      return;
+    }
+    this.previewedSuggestion.set(null);
+    for (const suggestion of pending) {
+      this.store.addRelationship(
+        suggestionToRelationship(suggestion),
+        suggestion.kind === 'APPLICATION',
+      );
+    }
   }
 
   async toggleFullscreen(): Promise<void> {
@@ -839,6 +996,7 @@ export class DiagramCanvas implements OnDestroy {
     this.cleanupStrayEdges(graph, document, true);
     this.lastStructureSignature = '';
     this.lastNodeDataSignature = '';
+    this.toolsEdge = null;
     this.reconcile(
       document,
       this.ui.relationshipVisibility(),
@@ -847,7 +1005,9 @@ export class DiagramCanvas implements OnDestroy {
       this.hovered(),
       this.ui.hiddenServiceIds(),
       this.ui.searchQuery(),
+      this.suggestionsOpen() ? this.previewedSuggestion() : null,
     );
+    this.updateSelectedRelationshipTools();
   }
 
   deleteSelected(): void {
@@ -889,6 +1049,7 @@ export class DiagramCanvas implements OnDestroy {
     if (this.graph) {
       return;
     }
+    registerSmartRelationshipRouter();
     const angularInjector = Injector.create({
       providers: [{ provide: ViewContainerRef, useValue: this.viewContainerRef }],
       parent: this.injector,
@@ -921,17 +1082,37 @@ export class DiagramCanvas implements OnDestroy {
         args: { color: 'rgba(100, 116, 139, 0.14)', thickness: 1 },
       },
       interacting: () => canvasInteractions(this.connectMode),
+      highlighting: {
+        default: {
+          name: 'stroke',
+          args: {
+            padding: 3,
+            attrs: { stroke: '#2563eb', 'stroke-width': 2.5 },
+          },
+        },
+        nodeAvailable: {
+          name: 'className',
+          args: { className: 'x6-available-node' },
+        },
+        magnetAvailable: {
+          name: 'className',
+          args: { className: 'x6-available-magnet' },
+        },
+        magnetAdsorbed: {
+          name: 'className',
+          args: { className: 'x6-magnet-adsorbed' },
+        },
+      },
       connecting: {
         snap: { radius: 24 },
         allowBlank: false,
-        allowLoop: false,
+        allowLoop: true,
         allowNode: false,
         allowEdge: false,
         allowPort: true,
-        allowMulti: false,
+        allowMulti: 'withPort',
         highlight: true,
-        router: { name: 'manhattan', args: { padding: 20 } },
-        connector: { name: 'rounded', args: { radius: 8 } },
+        ...relationshipRoutingConfig('smart'),
         validateConnection: (args) => this.validateConnection(args),
         validateEdge: ({ edge }: { edge: X6Edge }) => {
           return !!normalizePortConnection(
@@ -949,7 +1130,7 @@ export class DiagramCanvas implements OnDestroy {
               cell: args.sourceCell.id,
               port: args.sourceMagnet.getAttribute('port') ?? undefined,
             },
-            attrs: { line: { stroke: '#3f51b5', strokeWidth: 2 } },
+            attrs: { line: { stroke: '#2563eb', strokeWidth: 2, strokeDasharray: '6 4' } },
             zIndex: 1,
           });
           this.tempEdgeIds.add(edge.id);
@@ -1039,6 +1220,9 @@ export class DiagramCanvas implements OnDestroy {
       );
     });
     graph.on('edge:click', ({ edge }: { edge: X6Edge }) => {
+      if (edge.id === this.previewEdgeId) {
+        return;
+      }
       this.blurActiveField();
       this.store.select({ kind: 'relationship', id: edge.id });
       this.ui.openRightSidebar();
@@ -1110,28 +1294,30 @@ export class DiagramCanvas implements OnDestroy {
     });
     graph.on('blank:mouseup', () => {
       this.finishNodeDrag(graph);
+      if (this.pendingVertexPersistEdgeId) {
+        const pending = graph.getCellById(this.pendingVertexPersistEdgeId);
+        if (pending?.isEdge()) {
+          const edgeId = this.pendingVertexPersistEdgeId;
+          this.pendingVertexPersistEdgeId = null;
+          this.persistEdgeVertices(pending as X6Edge);
+        } else {
+          this.pendingVertexPersistEdgeId = null;
+        }
+      }
       cleanupAfterDrag();
     });
     graph.on('node:mouseup', () => this.finishNodeDrag(graph));
+    // Persist bend/segment edits once at the end of the gesture to avoid
+    // flooding history and to never capture transient endpoint drags.
     graph.on('edge:mouseup', ({ edge }: { edge: X6Edge }) => {
-      this.store.updateRelationshipRoute(edge.id, edge.getVertices());
-      cleanupAfterDrag();
-    });
-    graph.on('edge:move', ({ edge }: { edge: X6Edge }) => {
-      if (edge.getVertices().length > 0) {
-        return;
+      if (this.pendingVertexPersistEdgeId === edge.id) {
+        this.pendingVertexPersistEdgeId = null;
+        this.persistEdgeVertices(edge);
+      } else {
+        // If an endpoint drag ended in an invalid/transient state, restore the
+        // canonical edge instead of leaving a displaced arrow behind.
+        this.restoreEdgeIfEndpointsMismatch(edge);
       }
-      const view = graph.findViewByCell(edge);
-      if (!view || !('routePoints' in view)) {
-        return;
-      }
-      const routePoints = (view as typeof view & {
-        routePoints: Array<{ x: number; y: number }>;
-      }).routePoints;
-      edge.setVertices(routeVerticesForDrag(routePoints));
-    });
-    graph.on('edge:moved', ({ edge }: { edge: X6Edge }) => {
-      this.store.updateRelationshipRoute(edge.id, edge.getVertices());
       cleanupAfterDrag();
     });
     graph.on('edge:removed', ({ edge }: { edge: X6Edge }) => {
@@ -1164,6 +1350,7 @@ export class DiagramCanvas implements OnDestroy {
         this.hovered(),
         this.ui.hiddenServiceIds(),
         this.ui.searchQuery(),
+        this.suggestionsOpen() ? this.previewedSuggestion() : null,
       );
     }
   }
@@ -1214,7 +1401,7 @@ export class DiagramCanvas implements OnDestroy {
     targetCell?: { id: string } | null;
   }): boolean {
     const document = this.store.document();
-    if (!document || !args.sourceCell || !args.targetCell || args.sourceCell.id === args.targetCell.id) {
+    if (!document || !args.sourceCell || !args.targetCell) {
       return false;
     }
     const connection = normalizePortConnection(
@@ -1248,6 +1435,50 @@ export class DiagramCanvas implements OnDestroy {
     );
   }
 
+  private persistEdgeVertices(edge: X6Edge): void {
+    if (
+      this.suppressGraphEvents ||
+      this.tempEdgeIds.has(edge.id) ||
+      edge.id === this.previewEdgeId
+    ) {
+      return;
+    }
+    if (this.suppressVertexPersistCount > 0) {
+      this.suppressVertexPersistCount -= 1;
+      return;
+    }
+    const document = this.store.document();
+    if (!document) {
+      return;
+    }
+    const relationship = document.relationships.find((item) => item.id === edge.id);
+    if (!relationship) {
+      return;
+    }
+    // Ignore transient states (e.g. arrowhead drag) where the edge endpoints no
+    // longer match the canonical relationship. Persisting those vertices causes
+    // displaced/broken routes after reconnect.
+    const source = edge.getSource() as { cell?: string; port?: string };
+    const target = edge.getTarget() as { cell?: string; port?: string };
+    if (
+      source.cell !== relationship.sourceTableId ||
+      source.port !== `out-${relationship.sourceColumnId}` ||
+      target.cell !== relationship.targetTableId ||
+      target.port !== `in-${relationship.targetColumnId}`
+    ) {
+      return;
+    }
+    const current = document.canvas.relationshipMeta?.[edge.id]?.routeVertices ?? [];
+    const vertices = edge.getVertices().map(({ x, y }) => ({ x: Math.round(x), y: Math.round(y) }));
+    if (
+      current.length === vertices.length &&
+      current.every((vertex, index) => vertex.x === vertices[index].x && vertex.y === vertices[index].y)
+    ) {
+      return;
+    }
+    this.store.updateRelationshipRoute(edge.id, vertices);
+  }
+
   private updateSelectedRelationshipTools(): void {
     const graph = this.graph;
     if (!graph) {
@@ -1259,13 +1490,20 @@ export class DiagramCanvas implements OnDestroy {
     const selectedEdge =
       selectedCell?.isEdge() ? (selectedCell as X6Edge) : null;
     if (this.toolsEdge && this.toolsEdge !== selectedEdge) {
-      this.toolsEdge.removeTools();
+      if (graph.getCellById(this.toolsEdge.id) === this.toolsEdge) {
+        this.toolsEdge.removeTools();
+      }
+      this.toolsEdge = null;
     }
-    if (!selectedEdge || selectedEdge === this.toolsEdge) {
-      this.toolsEdge = selectedEdge;
+    if (!selectedEdge) {
       return;
     }
-
+    if (selectedEdge === this.toolsEdge && selectedEdge.hasTools()) {
+      return;
+    }
+    if (selectedEdge.hasTools()) {
+      selectedEdge.removeTools();
+    }
     selectedEdge.addTools([
       {
         name: 'vertices',
@@ -1273,20 +1511,29 @@ export class DiagramCanvas implements OnDestroy {
           stopPropagation: false,
           attrs: {
             r: 6,
-            fill: '#fff',
+            fill: '#ffffff',
             stroke: '#2563eb',
             'stroke-width': 2,
             cursor: 'move',
           },
-          onChanged: ({ edge }: { edge: X6Edge }) =>
-            this.store.updateRelationshipRoute(edge.id, edge.getVertices()),
+          onChanged: ({ edge }: { edge: X6Edge }) => {
+            this.pendingVertexPersistEdgeId = edge.id;
+          },
         },
       },
       {
         name: 'segments',
         args: {
-          onChanged: ({ edge }: { edge: X6Edge }) =>
-            this.store.updateRelationshipRoute(edge.id, edge.getVertices()),
+          threshold: 30,
+          attrs: {
+            stroke: '#94a3b8',
+            'stroke-width': 2,
+            'stroke-dasharray': '3 3',
+            cursor: 'crosshair',
+          },
+          onChanged: ({ edge }: { edge: X6Edge }) => {
+            this.pendingVertexPersistEdgeId = edge.id;
+          },
         },
       },
       {
@@ -1323,6 +1570,7 @@ export class DiagramCanvas implements OnDestroy {
     if (!graph || !document) {
       return;
     }
+    this.pendingVertexPersistEdgeId = null;
     const connection = normalizePortConnection(
       edge.getSourceCellId(),
       edge.getSourcePortId(),
@@ -1369,11 +1617,24 @@ export class DiagramCanvas implements OnDestroy {
         current.id,
       )
     ) {
+      this.suppressVertexPersistCount = 3;
       this.restoreEdgeFromCanonical(graph, current.id);
       return;
     }
     // Reconnecting an existing endpoint edits the one canonical relationship;
-    // it does not create a new id or a second edge.
+    // it does not create a new id or a second edge. Endpoint changes clear
+    // persisted bend points so the fresh route reconnects cleanly.
+    const endpointsChanged =
+      connection.sourceTableId !== current.sourceTableId ||
+      connection.sourceColumnId !== current.sourceColumnId ||
+      connection.targetTableId !== current.targetTableId ||
+      connection.targetColumnId !== current.targetColumnId;
+    this.suppressVertexPersistCount = 3;
+    if (endpointsChanged) {
+      // Drop stale manual vertices immediately; the router will recompute a
+      // clean path for the new endpoint position.
+      edge.setVertices([]);
+    }
     this.store.updateRelationship(current.id, {
       sourceTableId: connection.sourceTableId,
       sourceColumnId: connection.sourceColumnId,
@@ -1403,6 +1664,7 @@ export class DiagramCanvas implements OnDestroy {
     hovered: string | null,
     hiddenServices: string[],
     query: string,
+    preview: RelationshipSuggestion | null = null,
   ): void {
     const graph = this.graph;
     if (!graph) {
@@ -1474,7 +1736,23 @@ export class DiagramCanvas implements OnDestroy {
     });
     const specs = relationshipEdgeSpecs(document, visibility, hiddenServices);
     const edgesKey = edgeSignature(specs);
-    const highlightKey = JSON.stringify({ selection, multiSelection, hovered, query });
+    const highlightKey = JSON.stringify({
+      selection,
+      multiSelection,
+      hovered,
+      query,
+      preview: preview
+        ? {
+            id: preview.id,
+            sourceTableId: preview.sourceTableId,
+            sourceColumnId: preview.sourceColumnId,
+            targetTableId: preview.targetTableId,
+            targetColumnId: preview.targetColumnId,
+            manyToMany: preview.manyToMany,
+            kind: preview.kind,
+          }
+        : null,
+    });
     const structureChanged = documentChanged || structure !== this.lastStructureSignature;
     const nodeDataChanged = nodeData !== this.lastNodeDataSignature;
     const edgesChanged = edgesKey !== this.lastEdgeSignature;
@@ -1506,7 +1784,7 @@ export class DiagramCanvas implements OnDestroy {
         nodeDataChanged ||
         positionsChanged
       ) {
-        this.updateHighlights(graph, document, selection, multiSelection, hovered, query);
+        this.updateHighlights(graph, document, selection, multiSelection, hovered, query, preview);
       }
       if (documentChanged) {
         this.applyViewport(graph, document.canvas.viewport);
@@ -1541,6 +1819,9 @@ export class DiagramCanvas implements OnDestroy {
       ...specs.map((spec) => spec.id),
       ...services.filter((service) => !hidden.has(service.id)).map((service) => service.id),
       ...annotations.map((annotation) => annotation.id),
+      ...(this.previewEdgeId && graph.getCellById(this.previewEdgeId)
+        ? [this.previewEdgeId]
+        : []),
     ]);
 
     for (const cell of [...graph.getCells()]) {
@@ -1579,7 +1860,7 @@ export class DiagramCanvas implements OnDestroy {
         const node = cell as X6Node;
         node.position(service.x, service.y);
         node.size(service.width, service.height);
-        node.setData(data);
+        node.setData(data, { overwrite: true });
       }
     }
 
@@ -1622,7 +1903,7 @@ export class DiagramCanvas implements OnDestroy {
       if (node.size().width !== table.width || node.size().height !== nodeHeight(table)) {
         node.size(table.width, nodeHeight(table));
       }
-      node.setData(data);
+      node.setData(data, { overwrite: true });
       // Only touch ports when columns/width actually changed. Removing ports on a
       // plain table move detaches in-flight edges and produces ghost paths.
       const signature = portSignature(table);
@@ -1738,6 +2019,9 @@ export class DiagramCanvas implements OnDestroy {
   ): void {
     const desired = new Map(specs.map((spec) => [spec.id, spec]));
     for (const edge of [...graph.getEdges()]) {
+      if (edge.id === this.previewEdgeId) {
+        continue;
+      }
       if (!desired.has(edge.id) && !this.tempEdgeIds.has(edge.id)) {
         edge.remove();
       }
@@ -1783,6 +2067,31 @@ export class DiagramCanvas implements OnDestroy {
     this.applyEdgeSpec(edge as X6Edge, spec);
   }
 
+  private restoreEdgeIfEndpointsMismatch(edge: X6Edge): void {
+    if (this.suppressGraphEvents || this.tempEdgeIds.has(edge.id) || edge.id === this.previewEdgeId) {
+      return;
+    }
+    const document = this.store.document();
+    if (!document) {
+      return;
+    }
+    const relationship = document.relationships.find((item) => item.id === edge.id);
+    if (!relationship || !this.graph) {
+      return;
+    }
+    const source = edge.getSource() as { cell?: string; port?: string };
+    const target = edge.getTarget() as { cell?: string; port?: string };
+    const matches =
+      source.cell === relationship.sourceTableId &&
+      source.port === `out-${relationship.sourceColumnId}` &&
+      target.cell === relationship.targetTableId &&
+      target.port === `in-${relationship.targetColumnId}`;
+    if (!matches) {
+      this.suppressVertexPersistCount = 2;
+      this.restoreEdgeFromCanonical(this.graph, relationship.id);
+    }
+  }
+
   private applyEdgeSpec(edge: X6Edge, spec: RelationshipEdgeSpec): void {
     const routing = relationshipRoutingConfig(spec.routeStyle);
     const source = { cell: spec.sourceTableId, port: `out-${spec.sourceColumnId}` };
@@ -1805,8 +2114,20 @@ export class DiagramCanvas implements OnDestroy {
     ) {
       edge.setVertices(spec.vertices);
     }
-    edge.setRouter(routing.router.name, routing.router.args);
-    edge.setConnector(routing.connector.name, routing.connector.args);
+    const currentRouter = edge.getRouter() as { name?: string; args?: Record<string, unknown> } | undefined;
+    if (
+      currentRouter?.name !== routing.router.name ||
+      JSON.stringify(currentRouter?.args ?? {}) !== JSON.stringify(routing.router.args ?? {})
+    ) {
+      edge.setRouter(routing.router.name, routing.router.args);
+    }
+    const currentConnector = edge.getConnector() as { name?: string; args?: Record<string, unknown> } | undefined;
+    if (
+      currentConnector?.name !== routing.connector.name ||
+      JSON.stringify(currentConnector?.args ?? {}) !== JSON.stringify(routing.connector.args ?? {})
+    ) {
+      edge.setConnector(routing.connector.name, routing.connector.args);
+    }
     edge.setAttrs(this.edgeAttrs(spec));
     edge.setLabels(this.edgeLabels(spec));
   }
@@ -1857,6 +2178,7 @@ export class DiagramCanvas implements OnDestroy {
     multiSelection: string[],
     hovered: string | null,
     query: string,
+    preview: RelationshipSuggestion | null = null,
   ): void {
     const focusedRelationship =
       (selection?.kind === 'relationship'
@@ -1905,22 +2227,43 @@ export class DiagramCanvas implements OnDestroy {
         selection?.id === table.id ||
         multiSelection.includes(table.id) ||
         (selection?.kind === 'column' && selection.tableId === table.id);
+      const isPreviewSource = preview?.sourceTableId === table.id;
+      const isPreviewTarget = preview?.targetTableId === table.id;
+      const previewRole = isPreviewSource && isPreviewTarget
+        ? 'both'
+        : isPreviewSource
+          ? 'source'
+          : isPreviewTarget
+            ? 'target'
+            : null;
+      const previewColumns = preview
+        ? [
+            ...(isPreviewSource ? [preview.sourceColumnId] : []),
+            ...(isPreviewTarget ? [preview.targetColumnId] : []),
+          ]
+        : [];
       const data = cell.getData<{ ngArguments: Record<string, unknown> }>();
-      cell.setData({
-        ...data,
-        ngArguments: {
-          table,
-          selected,
-          meta: tableMeta[table.id] ?? null,
-          columnMeta,
-          highlightedColumns: [...highlightedColumns],
-          matched: matches(table, query),
-          related: relatedTables.has(table.id),
-          serviceName: tableMeta[table.id]?.serviceId
-            ? serviceNameById.get(tableMeta[table.id].serviceId!) ?? null
-            : null,
+      cell.setData(
+        {
+          ...data,
+          ngArguments: {
+            table,
+            selected,
+            meta: tableMeta[table.id] ?? null,
+            columnMeta,
+            highlightedColumns: [...highlightedColumns],
+            matched: matches(table, query),
+            related: relatedTables.has(table.id) || !!previewRole,
+            previewRole,
+            previewColumns,
+            previewColor: preview ? suggestionPreviewColor(preview) : null,
+            serviceName: tableMeta[table.id]?.serviceId
+              ? serviceNameById.get(tableMeta[table.id].serviceId!) ?? null
+              : null,
+          },
         },
-      });
+        { overwrite: true },
+      );
     }
     for (const service of services) {
       const cell = graph.getCellById(service.id);
@@ -1928,14 +2271,17 @@ export class DiagramCanvas implements OnDestroy {
         continue;
       }
       const data = cell.getData<{ ngArguments: Record<string, unknown>; serviceId: string }>();
-      cell.setData({
-        ...data,
-        ngArguments: {
-          ...data.ngArguments,
-          service,
-          selected: selection?.kind === 'service' && selection.id === service.id,
+      cell.setData(
+        {
+          ...data,
+          ngArguments: {
+            ...data.ngArguments,
+            service,
+            selected: selection?.kind === 'service' && selection.id === service.id,
+          },
         },
-      });
+        { overwrite: true },
+      );
     }
     for (const relationship of document.relationships) {
       const edge = graph.getCellById(relationship.id);
@@ -1975,6 +2321,91 @@ export class DiagramCanvas implements OnDestroy {
     }
   }
 
+  private syncSuggestionPreview(suggestion: RelationshipSuggestion | null): void {
+    const graph = this.graph;
+    if (!graph) {
+      return;
+    }
+    const removePreview = (): void => {
+      if (this.previewEdgeId) {
+        graph.getCellById(this.previewEdgeId)?.remove();
+        this.previewEdgeId = null;
+      }
+    };
+    if (!suggestion) {
+      removePreview();
+      return;
+    }
+    const document = this.store.document();
+    const sourceTable = document?.tables.find((table) => table.id === suggestion.sourceTableId);
+    const targetTable = document?.tables.find((table) => table.id === suggestion.targetTableId);
+    const sourceColumn = sourceTable?.columns.find((column) => column.id === suggestion.sourceColumnId);
+    const targetColumn = targetTable?.columns.find((column) => column.id === suggestion.targetColumnId);
+    if (!sourceTable || !targetTable || !sourceColumn || !targetColumn) {
+      removePreview();
+      return;
+    }
+    const edgeId = `suggestion-preview:${suggestion.sourceTableId}:${suggestion.sourceColumnId}:${suggestion.targetTableId}:${suggestion.targetColumnId}`;
+    if (this.previewEdgeId && this.previewEdgeId !== edgeId) {
+      graph.getCellById(this.previewEdgeId)?.remove();
+      this.previewEdgeId = null;
+    }
+    const color = suggestionPreviewColor(suggestion);
+    const label = `${relationshipCardinalitySymbol(suggestion.cardinality)} · Preview`;
+    const attrs = {
+      line: {
+        stroke: color,
+        strokeWidth: 2.5,
+        strokeDasharray: '7 5',
+        targetMarker: { name: 'block', args: { width: 9, height: 9 } },
+        pointerEvents: 'none',
+      },
+      wrap: {
+        stroke: 'transparent',
+        strokeWidth: 18,
+        pointerEvents: 'none',
+      },
+    };
+    const labels = [
+      {
+        attrs: {
+          text: {
+            text: label,
+            fill: color,
+            fontSize: 11,
+            fontWeight: 700,
+          },
+          rect: {
+            fill: '#ffffff',
+            stroke: color,
+            strokeDasharray: '4 3',
+            rx: 4,
+            ry: 4,
+          },
+        },
+      },
+    ];
+    const existing = graph.getCellById(edgeId);
+    if (existing?.isEdge()) {
+      existing.setAttrs(attrs);
+      existing.setLabels(labels);
+      this.previewEdgeId = edgeId;
+      return;
+    }
+    graph.addEdge({
+      id: edgeId,
+      shape: 'edge',
+      source: { cell: sourceTable.id, port: `out-${sourceColumn.id}` },
+      target: { cell: targetTable.id, port: `in-${targetColumn.id}` },
+      ...relationshipRoutingConfig('smart'),
+      zIndex: 5,
+      attrs,
+      labels,
+      data: { suggestionPreview: true },
+    });
+    this.previewEdgeId = edgeId;
+  }
+
   private applyViewport(graph: Graph, viewport: ViewportDto): void {
     graph.zoomTo(viewport.zoom || 1);
     graph.translate(viewport.x || 0, viewport.y || 0);
@@ -1983,7 +2414,7 @@ export class DiagramCanvas implements OnDestroy {
 
   private updateZoomLabel(): void {
     if (this.graph) {
-      this.zoomPercent = Math.round(this.graph.zoom() * 100);
+      this.zoomPercent.set(Math.round(this.graph.zoom() * 100));
     }
   }
 
@@ -2102,6 +2533,7 @@ export class DiagramCanvas implements OnDestroy {
           this.store.multiSelection(),
           this.hovered(),
           this.ui.searchQuery(),
+          this.suggestionsOpen() ? this.previewedSuggestion() : null,
         );
       } finally {
         this.suppressGraphEvents = previousSuppressGraphEvents;
@@ -2112,7 +2544,10 @@ export class DiagramCanvas implements OnDestroy {
 
     const validIds = new Set(specs.map((spec) => spec.id));
     for (const edge of [...graph.getEdges()]) {
-      if (!validIds.has(edge.id)) {
+      if (edge.id === this.previewEdgeId) {
+        continue;
+      }
+      if (!validIds.has(edge.id) && !this.tempEdgeIds.has(edge.id)) {
         edge.remove();
       }
     }

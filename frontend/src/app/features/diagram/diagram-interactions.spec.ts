@@ -17,16 +17,17 @@ import {
 } from './diagram.commands';
 
 describe('diagram relationship interactions', () => {
-  it('keeps endpoint handles movable while restricting new connections to connect mode', () => {
+  it('keeps endpoint handles movable while disabling whole-edge body dragging', () => {
     expect(canvasInteractions(false)).toMatchObject({
       arrowheadMovable: true,
-      edgeMovable: true,
+      edgeMovable: false,
       vertexMovable: true,
       vertexAddable: true,
       magnetConnectable: false,
     });
     expect(canvasInteractions(true)).toMatchObject({
       arrowheadMovable: true,
+      edgeMovable: false,
       magnetConnectable: true,
     });
   });
@@ -38,7 +39,13 @@ describe('diagram relationship interactions', () => {
       targetTableId: 'orders',
       targetColumnId: 'user_id',
     });
-    expect(normalizePortConnection('users', 'out-id', 'users', 'in-parent_id')).toBeNull();
+    expect(normalizePortConnection('users', 'out-parent_id', 'users', 'in-id')).toEqual({
+      sourceTableId: 'users',
+      sourceColumnId: 'parent_id',
+      targetTableId: 'users',
+      targetColumnId: 'id',
+    });
+    expect(normalizePortConnection('users', 'out-id', 'users', 'in-id')).toBeNull();
     expect(normalizePortConnection('users', 'out-id', 'orders', null)).toBeNull();
   });
 
@@ -70,7 +77,7 @@ describe('diagram relationship interactions', () => {
       connector: { name: 'rounded' },
     });
     expect(relationshipRoutingConfig('smart')).toMatchObject({
-      router: { name: 'manhattan' },
+      router: { name: 'erd-smart' },
       connector: { name: 'rounded' },
     });
   });

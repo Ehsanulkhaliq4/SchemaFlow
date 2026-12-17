@@ -8,6 +8,7 @@ import type {
   ReferentialAction,
   RelationshipDto,
   RelationshipKind,
+  RelationshipRouteStyle,
 } from '../../../core/api/api.models';
 import { DiagramStore } from '../../../state/diagram.store';
 import {
@@ -16,6 +17,10 @@ import {
   serviceDatabaseGroups,
 } from '../diagram.commands';
 import type { ColumnPropertyPatch, ServiceDatabaseGroup } from '../diagram.commands';
+import {
+  relationshipRouteStyle as normalizeRouteStyle,
+} from '../relationship-edges';
+import type { IconName } from '../../../shared/ui/icon';
 
 export type ColumnProperty =
   | 'primaryKey'
@@ -75,6 +80,31 @@ export class InspectorFacade {
     { value: 'comment', label: 'Comment' },
   ];
 
+  readonly routeStyles: Array<{
+    value: RelationshipRouteStyle;
+    label: string;
+    icon: IconName;
+    hint: string;
+  }> = [
+    {
+      value: 'smart',
+      label: 'Smart',
+      icon: 'sparkles',
+      hint: 'Route around entity cards automatically and avoid overlaps',
+    },
+    {
+      value: 'orthogonal',
+      label: 'Orthogonal',
+      icon: 'git-branch',
+      hint: 'Right-angle bends between entities',
+    },
+    {
+      value: 'straight',
+      label: 'Straight',
+      icon: 'arrow-right',
+      hint: 'Direct straight connector between entities',
+    },
+  ];
   readonly kinds: RelationshipKind[] = ['DATABASE', 'APPLICATION'];
   readonly cardinalities: Cardinality[] = [
     'ONE_TO_ONE',
@@ -736,6 +766,25 @@ export class InspectorFacade {
       this.store.document()?.canvas.services?.find((service) => service.id === serviceId)?.name ??
       serviceId
     );
+  }
+
+  relationshipRouteStyle(): RelationshipRouteStyle {
+    return normalizeRouteStyle(this.relationshipMeta()?.routeStyle);
+  }
+
+  relationshipRouteStyleHint(): string {
+    const current = this.relationshipRouteStyle();
+    return (
+      this.routeStyles.find((option) => option.value === current)?.hint ??
+      'Choose how this relationship is routed on the canvas.'
+    );
+  }
+
+  onRouteStyle(style: RelationshipRouteStyle): void {
+    const id = this.relationshipId();
+    if (id && style !== this.relationshipRouteStyle()) {
+      this.store.updateRelationshipRouteStyle(id, style);
+    }
   }
 
   onKind(kind: RelationshipKind): void {

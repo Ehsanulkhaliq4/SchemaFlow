@@ -127,6 +127,27 @@
     </app-collapsible-section>
   }
 
+  <app-collapsible-section title="Routing" icon="git-fork" [defaultOpen]="true">
+    <div class="sf-inspector-section">
+      <div class="route-style-group" role="group" aria-label="Relationship routing style">
+        @for (option of facade.routeStyles; track option.value) {
+          <button
+            type="button"
+            class="route-style-option"
+            [class.active]="facade.relationshipRouteStyle() === option.value"
+            [attr.aria-pressed]="facade.relationshipRouteStyle() === option.value"
+            [matTooltip]="option.hint"
+            (click)="facade.onRouteStyle(option.value)"
+          >
+            <app-icon [name]="option.icon" [size]="14" />
+            <span>{{ option.label }}</span>
+          </button>
+        }
+      </div>
+      <p class="route-style-hint">{{ facade.relationshipRouteStyleHint() }}</p>
+    </div>
+  </app-collapsible-section>
+
   <app-collapsible-section title="Aliases" icon="braces" [defaultOpen]="false">
     <div class="sf-inspector-section">
       <div class="sf-field-grid">

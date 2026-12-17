@@ -23,12 +23,17 @@ export function normalizePortConnection(
   targetTableId: string | null | undefined,
   targetPortId: string | null | undefined,
 ): ColumnConnection | null {
-  if (!sourceTableId || !targetTableId || sourceTableId === targetTableId) {
+  if (!sourceTableId || !targetTableId) {
     return null;
   }
   const source = /^(in|out)-(.+)$/.exec(sourcePortId ?? '');
   const target = /^(in|out)-(.+)$/.exec(targetPortId ?? '');
   if (!source || !target || source[1] === target[1]) {
+    return null;
+  }
+  // Self-referencing relationships are valid (employees.manager_id → employees.id)
+  // as long as the two endpoints use different column ports.
+  if (sourceTableId === targetTableId && source[2] === target[2]) {
     return null;
   }
   return source[1] === 'out'
@@ -49,7 +54,10 @@ export function normalizePortConnection(
 export function canvasInteractions(connectMode: boolean) {
   return {
     nodeMovable: true,
-    edgeMovable: !connectMode,
+    // Moving the whole edge translates its path and detaches the route from the
+    // entities. Endpoint handles and bend handles are the supported way to edit
+    // a relationship, so edge-body dragging stays disabled.
+    edgeMovable: false,
     edgeLabelMovable: false,
     arrowheadMovable: true,
     vertexMovable: !connectMode,

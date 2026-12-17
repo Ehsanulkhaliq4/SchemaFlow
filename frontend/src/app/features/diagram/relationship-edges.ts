@@ -50,15 +50,8 @@ export function relationshipRoutingConfig(
     default:
       return {
         router: {
-          name: 'manhattan',
-          args: {
-            padding: 24,
-            step: 10,
-            snapToGrid: true,
-            excludeTerminals: ['source', 'target'],
-            startDirections: ['right', 'top', 'bottom', 'left'],
-            endDirections: ['left', 'top', 'bottom', 'right'],
-          },
+          name: 'erd-smart',
+          args: { padding: 16, stub: 26, turnPenalty: 18 },
         },
         connector: { name: 'rounded', args: { radius: 8 } },
       };
