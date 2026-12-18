@@ -38,8 +38,18 @@ html {
   --sf-warning-soft: #fffbeb;
   --sf-danger-soft: #fef2f2;
 
+  /* Sky palette used by the auth dialog and story */
+  --sf-sky-50: #f0f9ff;
+  --sf-sky-100: #e0f2fe;
+  --sf-sky-200: #bae6fd;
+  --sf-sky-400: #38bdf8;
+  --sf-sky-500: #0ea5e9;
+  --sf-sky-600: #0284c7;
+  --sf-sky-700: #0369a1;
+
   /* Typography */
   --sf-font-sans: 'Inter', 'Roboto', 'Helvetica Neue', system-ui, sans-serif;
+  --sf-font-auth: 'Plus Jakarta Sans', var(--sf-font-sans);
   --sf-font-mono: 'JetBrains Mono', 'Fira Code', Consolas, 'DejaVu Sans Mono', monospace;
 
   /* Geometry & elevation */
@@ -360,15 +370,6 @@ a:focus-visible {
 
 .inspector-shell .mat-mdc-menu-panel {
   font-family: var(--sf-font-sans);
-}
-
-.auth-shell .mat-mdc-form-field .mat-mdc-text-field-wrapper {
-  border-radius: var(--sf-radius-md);
-  background: var(--sf-surface-subtle);
-}
-
-.auth-shell .mat-mdc-form-field.mat-focused .mat-mdc-text-field-wrapper {
-  background: var(--sf-surface);
 }
 
 .monaco-editor .view-line.erd-selected-line,

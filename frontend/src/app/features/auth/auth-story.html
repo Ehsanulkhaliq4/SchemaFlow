@@ -1,83 +1,161 @@
 <section class="auth-story" aria-labelledby="auth-story-title">
-  <span class="story-eyebrow">
-    <span class="eyebrow-dot"></span>
-    Database design studio
-  </span>
+  <div class="story-copy-column">
+    <span class="story-eyebrow">
+      <span class="eyebrow-dot"></span>
+      Database design studio
+    </span>
 
-  <h1 id="auth-story-title">{{ headline() }}</h1>
-  <p class="story-copy">{{ copy() }}</p>
+    <h1 id="auth-story-title">
+      Design schemas at the
+      <span class="headline-accent">speed of thought.</span>
+    </h1>
 
-  <ul class="story-points">
-    @for (point of points(); track point.label) {
-      <li>
-        <span class="point-icon"><app-icon [name]="point.icon" [size]="14" /></span>
-        {{ point.label }}
-      </li>
-    }
-  </ul>
+    <p class="story-lead">
+      Model tables, relationships, and service boundaries in one workspace where the visual canvas
+      and hand-editable DSL never drift apart.
+    </p>
 
-  <div class="story-preview" aria-hidden="true">
-    <div class="preview-bar">
-      <span class="preview-name">Example schema</span>
-      <span class="preview-badge">ER diagram</span>
+    <ul class="story-features" aria-label="Key features">
+      @for (feature of features; track feature.title) {
+        <li class="story-feature">
+          <span class="feature-tile" aria-hidden="true">
+            <app-icon [name]="feature.icon" [size]="16" />
+          </span>
+          <span class="feature-copy">
+            <strong>{{ feature.title }}</strong>
+            <small>{{ feature.description }}</small>
+          </span>
+        </li>
+      }
+    </ul>
+
+    <p class="story-trust">
+      <app-icon name="lock" [size]="12" />
+      JWT-protected workspace · PostgreSQL &amp; MySQL
+    </p>
+  </div>
+
+  <div class="story-visual" aria-hidden="true">
+    <div class="story-preview">
+      <div class="preview-bar">
+        <span class="preview-name">
+          <span class="preview-window-dots"><i></i><i></i><i></i></span>
+          Example schema
+        </span>
+        <span class="preview-badge">ER diagram</span>
+      </div>
+
+      <div class="preview-canvas">
+        <div class="preview-table">
+          <header>
+            <app-icon name="table-2" [size]="12" />
+            <b>users</b>
+            <small>4 cols</small>
+          </header>
+          <div class="prow">
+            <span class="key pk">PK</span>
+            <span>id</span>
+            <code>UUID</code>
+          </div>
+          <div class="prow">
+            <span class="key fk">FK</span>
+            <span>role_id</span>
+            <code>UUID</code>
+          </div>
+          <div class="prow">
+            <span class="key">·</span>
+            <span>email</span>
+            <code>VARCHAR</code>
+          </div>
+          <div class="prow prow-optional">
+            <span class="key">·</span>
+            <span>created_at</span>
+            <code>TIMESTAMP</code>
+          </div>
+        </div>
+
+        <div class="preview-connector">
+          <span class="connector-card">1:N</span>
+        </div>
+
+        <div class="preview-table">
+          <header>
+            <app-icon name="table-2" [size]="12" />
+            <b>roles</b>
+            <small>2 cols</small>
+          </header>
+          <div class="prow">
+            <span class="key pk">PK</span>
+            <span>id</span>
+            <code>UUID</code>
+          </div>
+          <div class="prow">
+            <span class="key">·</span>
+            <span>name</span>
+            <code>TEXT</code>
+          </div>
+          <div class="prow prow-empty">
+            <span class="key">·</span>
+            <span>scope</span>
+            <code>TEXT</code>
+          </div>
+          <div class="prow prow-empty">
+            <span class="key">·</span>
+            <span>permissions</span>
+            <code>JSONB</code>
+          </div>
+        </div>
+      </div>
+
+      <div class="preview-dsl">
+        <div class="dsl-head">
+          <span class="dsl-lights"><i></i><i></i><i></i></span>
+          <span>schema.dsl</span>
+        </div>
+        <pre><code><span class="k">table</span> users &#123;
+  id <span class="t">uuid</span> pk
+  role_id <span class="t">uuid</span> -&gt; roles.id
+&#125;
+<span class="k">table</span> roles &#123;
+  id <span class="t">uuid</span> pk
+  name <span class="t">text</span>
+&#125;</code></pre>
+      </div>
+
+      <div class="preview-foot">
+        <span><i class="dot blue"></i> 2 tables</span>
+        <span><i class="dot cyan"></i> 1 relationship</span>
+        <span class="sync"><app-icon name="check" [size]="11" /> Canvas + DSL synced</span>
+      </div>
     </div>
 
-    <div class="preview-canvas">
-      <div class="preview-table">
-        <header>
-          <app-icon name="table-2" [size]="11" />
-          <b>users</b>
-          <small>3 cols</small>
-        </header>
-        <div class="prow">
-          <span class="key pk">PK</span>
-          <span>id</span>
-          <code>UUID</code>
-        </div>
-        <div class="prow">
-          <span class="key fk">FK</span>
-          <span>role_id</span>
-          <code>UUID</code>
-        </div>
-        <div class="prow">
-          <span class="key">·</span>
-          <span>email</span>
-          <code>VARCHAR</code>
-        </div>
-      </div>
-
-      <div class="preview-connector">
-        <span class="connector-card">1:N</span>
-      </div>
-
-      <div class="preview-table">
-        <header>
-          <app-icon name="table-2" [size]="11" />
-          <b>roles</b>
-          <small>2 cols</small>
-        </header>
-        <div class="prow">
-          <span class="key pk">PK</span>
-          <span>id</span>
-          <code>UUID</code>
-        </div>
-        <div class="prow">
-          <span class="key">·</span>
-          <span>name</span>
-          <code>TEXT</code>
-        </div>
-        <div class="prow prow-empty">
-          <span class="key">·</span>
-          <span>scope</span>
-          <code>TEXT</code>
-        </div>
-      </div>
+    <div class="mini-card mini-validation">
+      <header class="mini-head">
+        <span class="mini-icon"><app-icon name="shield-check" [size]="13" /></span>
+        <b>Schema check</b>
+        <span class="mini-status">Valid</span>
+      </header>
+      <ul class="mini-checks">
+        <li><span class="mini-check"><app-icon name="check" [size]="9" /></span> Columns &amp; types</li>
+        <li><span class="mini-check"><app-icon name="check" [size]="9" /></span> Relationships</li>
+        <li><span class="mini-check"><app-icon name="check" [size]="9" /></span> Naming rules</li>
+      </ul>
     </div>
 
-    <div class="preview-foot">
-      <span><i class="dot blue"></i> 2 tables</span>
-      <span><i class="dot violet"></i> 1 relationship</span>
-      <span class="sync"><app-icon name="check" [size]="11" /> Canvas + DSL</span>
+    <div class="mini-card mini-export">
+      <header class="mini-head">
+        <span class="mini-icon"><app-icon name="download" [size]="13" /></span>
+        <b>Export</b>
+        <span class="mini-status soft">Postgres</span>
+      </header>
+      <div class="mini-files">
+        <span class="file-chip active">SQL</span>
+        <span class="file-chip">XLSX</span>
+        <span class="file-chip">JSON</span>
+        <span class="file-chip">PNG</span>
+      </div>
+      <div class="mini-progress"><span></span></div>
+      <small class="mini-note">schema.sql · ready to download</small>
     </div>
   </div>
 </section>

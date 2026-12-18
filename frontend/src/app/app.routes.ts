@@ -1,4 +1,5 @@
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Routes, Router } from '@angular/router';
 import { authGuard } from './core/auth/auth.guard';
 
 export const routes: Routes = [
@@ -10,11 +11,12 @@ export const routes: Routes = [
   },
   {
     path: 'login',
-    loadComponent: () => import('./features/auth/login').then((m) => m.Login),
+    loadComponent: () => import('./features/auth/auth-page').then((m) => m.AuthPage),
   },
   {
     path: 'register',
-    loadComponent: () => import('./features/auth/register').then((m) => m.Register),
+    redirectTo: () =>
+      inject(Router).createUrlTree(['/login'], { queryParams: { mode: 'register' } }),
   },
   { path: '**', redirectTo: 'workspace' },
 ];

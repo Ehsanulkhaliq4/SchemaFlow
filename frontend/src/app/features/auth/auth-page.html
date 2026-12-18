@@ -1,0 +1,52 @@
+<div class="auth-shell">
+  <header class="auth-topbar">
+    <button type="button" class="auth-brand" (click)="openDialog('login')" aria-label="SchemaFlow sign in">
+      <img class="brand-mark" src="/favicon.svg?v=5" alt="" />
+      <span class="brand-word">SchemaFlow</span>
+    </button>
+
+    <nav class="auth-links" aria-label="Account navigation">
+      <button type="button" class="auth-link" (click)="openDialog('login')">Sign in</button>
+      <button type="button" class="auth-link auth-cta" (click)="openDialog('register')">
+        Create account
+        <app-icon name="arrow-right" [size]="14" />
+      </button>
+    </nav>
+  </header>
+
+  <main class="auth-body">
+    <section class="auth-hero" aria-label="Overview">
+      <app-auth-story />
+    </section>
+
+    <section class="showcase-strip" aria-label="Product showcase">
+      @for (item of showcase; track item.title) {
+        <article class="showcase-card">
+          <div class="showcase-media">
+            <img [src]="item.image" [alt]="item.alt" loading="lazy" />
+          </div>
+          <div class="showcase-body">
+            <span class="showcase-accent" aria-hidden="true"></span>
+            <h3>{{ item.title }}</h3>
+            <p>{{ item.description }}</p>
+          </div>
+        </article>
+      }
+    </section>
+  </main>
+
+  <dialog
+    #authDialog
+    class="auth-dialog"
+    [class.register-dialog]="mode() === 'register'"
+    aria-label="Account access"
+    (click)="onBackdropClick($event)"
+  >
+    <app-auth-card
+      [mode]="mode()"
+      (modeChange)="onModeChange($event)"
+      (close)="closeDialog()"
+      (authenticated)="onAuthenticated()"
+    />
+  </dialog>
+</div>
